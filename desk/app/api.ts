@@ -13,6 +13,7 @@ export type Query = {
   context: string;
 };
 export interface Bridge {
+  readonly mac: boolean;
   study(command: string, payload?: unknown): Promise<any>;
   changes(listener: () => void): void;
   startDaily(listener: () => void): void;

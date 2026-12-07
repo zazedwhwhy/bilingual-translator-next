@@ -314,7 +314,7 @@ function render() {
   byId("mini-count").textContent = reminder.active ? "复习时间到了 · 待学 " + count + " 条" : "今日完成 " + plan.finished.length + " · 待学 " + count;
   const snoozed = !!reminderPrefs.snoozeUntil && reminderPrefs.snoozeUntil > Date.now();
   byId("mini-task").textContent = !count ? (plan.finished.length ? "今天这组学完了，继续去看喜欢的内容吧。" :
-    cards.length ? "目前没有到期任务。" : "遇到想学的英语，选中后按 Alt+Shift+J。") :
+    cards.length ? "目前没有到期任务。" : `遇到想学的英语，选中后按 ${window.folio.mac ? "⌥⇧J" : "Alt+Shift+J"}。`) :
     reminder.muted ? "今天已静音。想练时仍可随时开始。" : snoozed ? "稍后提醒 · " + new Date(reminderPrefs.snoozeUntil!).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"}) : queueReason(plan.queue);
   const retries = !count && pendingFolioChecks(cards).length;
   if (retries) byId("mini-task").textContent = "今天有 " + retries + " 项可以按原题型回练。";
@@ -1357,8 +1357,9 @@ function preferences() {
   const startup = el("input"), startupLabel = el("label","variant-check"), startupNote = el("p","small");
   startup.type = "checkbox";
   startup.disabled = true;
-  startupLabel.append(startup,document.createTextNode("开机自启动"));
-  startupNote.textContent = "开启后，登录 Windows 时拾页会在任务栏通知区域运行。";
+  startupLabel.append(startup,document.createTextNode(window.folio.mac ? "登录时启动拾页" : "开机自启动"));
+  const startupLocation = window.folio.mac ? "Mac 时拾页会在菜单栏运行。" : "Windows 时拾页会在任务栏通知区域运行。";
+  startupNote.textContent = "开启后，登录 " + startupLocation;
   startupNote.setAttribute("role","status");
   body.append(startupLabel,startupNote,el("hr","divider"));
   let startupStatus: StartupStatus;
@@ -1374,7 +1375,7 @@ function preferences() {
     startup.disabled = true;
     try {
       startupStatus = await service("startup", startup.checked);
-      startupNote.textContent = startupStatus.enabled ? "已开启。下次登录 Windows 时在托盘运行。" : "已关闭开机自启动。";
+      startupNote.textContent = startupStatus.enabled ? "已开启。下次登录 " + startupLocation : "已关闭登录时启动。";
     } catch (error) {
       if (startup.isConnected && modal.open) displayError(error);
     } finally {

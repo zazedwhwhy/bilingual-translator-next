@@ -260,6 +260,10 @@ $("provider").onchange = async () => {
 };
 click("again", acquire);
 click("shortcut", () => chrome.tabs.create({ url: "chrome://extensions/shortcuts" }));
+chrome.commands.getAll().then(commands => {
+  const shortcut = commands.find(command => command.name === "study-here")?.shortcut;
+  if (shortcut) $("shortcut-hint").textContent = `在页面按 ${shortcut} 原位学习。`;
+});
 const fluentReadToggle = $("fluentread-toggle");
 const fluentReadStatus = $("fluentread-status");
 function showFluentReadState(enabled) {

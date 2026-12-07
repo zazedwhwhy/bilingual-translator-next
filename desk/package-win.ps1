@@ -1,7 +1,13 @@
 param([string]$ElectronDist)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-if (-not $ElectronDist) { $ElectronDist = Join-Path $PSScriptRoot 'node_modules/electron/dist' }
+if (-not $ElectronDist) {
+  $ElectronDist = Join-Path $PSScriptRoot 'node_modules/electron/dist'
+  if (-not (Test-Path -LiteralPath (Join-Path $ElectronDist 'electron.exe'))) {
+    node (Join-Path $PSScriptRoot 'node_modules/electron/install.js')
+    if ($LASTEXITCODE -ne 0) { throw "Failed to install the Windows Electron runtime" }
+  }
+}
 $runtimeVersion = (Get-Content -Raw -LiteralPath (Join-Path $ElectronDist 'version')).Trim()
 if ($runtimeVersion -ne '42.11.18') { throw "Expected Electron 42.11.18, got $runtimeVersion" }
 $dist = Join-Path $repo 'dist'
@@ -20,6 +26,7 @@ node (Join-Path $PSScriptRoot 'build.mjs') (Join-Path $stage 'resources/app')
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination (Join-Path $stage 'LICENSE-Folio.txt')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.zh-CN.md') -Destination $stage
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination $stage
 if (Test-Path -LiteralPath $out) {
   $previous = $name + '-previous-' + [guid]::NewGuid().ToString()
   Rename-Item -LiteralPath $out -NewName $previous

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtemp, rmdir } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -9,10 +9,11 @@ import { setImmediate } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
+import { publishMacCompanion } from "../desk/app/mac-companion.ts";
 
-async function launch(t, args = []) {
+async function launch(t, args = [], {platform = "win32", login = false} = {}) {
   const folder = await mkdtemp(join(tmpdir(), "folio-window-"));
-  t.after(() => rmdir(folder));
+  t.after(() => rm(folder, {recursive:true,force:true}));
   const filename = fileURLToPath(new URL("../desk/app/main.ts", import.meta.url));
   const main = buildSync({
     entryPoints: [filename], bundle: true, platform: "node", format: "cjs",
@@ -34,10 +35,12 @@ async function launch(t, args = []) {
   Object.assign(app, {
     isPackaged: true,
     setName() {},
+    setPath() {},
     getPath: () => folder,
     requestSingleInstanceLock: () => true,
     whenReady: () => ({ then(callback) { ready = callback(); } }),
     getLoginItemSettings(settings) {
+      if (platform === "darwin") return {openAtLogin:!!loginItem,wasOpenedAtLogin:login};
       const matches = loginItem?.path === settings.path &&
         JSON.stringify(loginItem.args) === JSON.stringify(settings.args);
       return {openAtLogin:matches, executableWillLaunchAtLogin:matches, launchItems:matches ? [{...loginItem,scope:"user",enabled:true}] : []};
@@ -85,6 +88,7 @@ async function launch(t, args = []) {
   }
   const electron = {
     app, BrowserWindow: Window, Tray,
+    nativeImage: {createFromPath: () => ({resize: () => ({})})},
     dialog: { showMessageBox(_window, settings) {
       options = settings;
       return new Promise((resolve) => { respond = resolve; });
@@ -101,7 +105,7 @@ async function launch(t, args = []) {
   runInNewContext(main, {
     __dirname: dirname(filename),
     require: (id) => id === "electron" ? electron : require(id),
-    process:{platform:"win32",argv:[execPath,...args],execPath,env:{}}, Buffer,
+    process:{platform,argv:[execPath,...args],execPath,env:{}}, Buffer,
     fetch: async () => { throw new Error("Unexpected network request"); },
   });
   await ready;
@@ -171,4 +175,32 @@ test("starting at Windows sign-in stays in the tray until a manual launch", asyn
   session.app.emit("second-instance",{},[session.execPath]);
   assert.equal(session.window.visible,true);
   assert.equal(tray.destroyed,true);
+});
+
+test("macOS uses the native login item and Dock activation reopens the hidden window", async t => {
+  const session = await launch(t, [], {platform:"darwin",login:true});
+  assert.equal(session.window.visible,false);
+  assert.ok(session.tray);
+  session.app.emit("activate");
+  assert.equal(session.window.visible,true);
+  assert.equal(session.tray.destroyed,true);
+  assert.equal((await session.study("startup",true)).enabled,true);
+  assert.deepEqual({...session.loginCalls[0]},{openAtLogin:true});
+  assert.equal((await session.study("startup",false)).enabled,false);
+});
+
+test("publishing a macOS helper keeps the paired path and existing files on a failed update", async t => {
+  const root = await mkdtemp(join(tmpdir(), "folio-mac-helper-"));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  const source = join(root,"browser-companion"), profile = join(root,"profile");
+  await mkdir(source);
+  await writeFile(join(source,"manifest.json"),"first");
+  const installed = await publishMacCompanion(root,profile);
+  assert.equal(await readFile(join(installed,"manifest.json"),"utf8"),"first");
+  await assert.rejects(publishMacCompanion(join(root,"absent"),profile),{code:"ENOENT"});
+  assert.equal(await readFile(join(installed,"manifest.json"),"utf8"),"first");
+  await writeFile(join(source,"manifest.json"),"updated");
+  const updates = await Promise.all([publishMacCompanion(root,profile),publishMacCompanion(root,profile)]);
+  assert.deepEqual(updates,[installed,installed]);
+  assert.equal(await readFile(join(installed,"manifest.json"),"utf8"),"updated");
 });

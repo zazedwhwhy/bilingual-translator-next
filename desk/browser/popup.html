@@ -94,7 +94,7 @@
   </head>
   <body>
     <h1>拾页</h1>
-    <p class="muted">在页面按 Alt+Shift+J 原位学习，Esc 关闭。也可右键选区。</p>
+    <p class="muted"><span id="shortcut-hint"></span>右键选区也可原位学习，Esc 关闭。</p>
     <label>译文来源<select id="provider">
       <option value="folio">拾页 · 词典与 AI</option>
       <option value="next">双语阅读 Next · 网页双语段落</option>
@@ -128,7 +128,7 @@
       ><button class="primary" id="save">收进学习库</button
       ><button id="save-for-later">先收藏</button
       ><button id="defer" hidden>先存原句，稍后补释义</button>
-      ><button id="file">保存片段文件</button>
+      <button id="file">保存片段文件</button>
       <div id="capture-actions"></div>
     </div>
     <p id="status" role="status"></p>

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, powerMonitor, screen, shell, Tray } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, shell, Tray } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -18,21 +18,25 @@ import { mutateExpression } from "../../src/learning/expression.js";
 import { judgeExpression } from "./expression-judge.ts";
 import { amendEncounter, applyEncounterCredit, rememberEncounter } from "../../src/learning/reencounter.js";
 import { localUsage, priorMeaning } from "./meaning.ts";
+import { publishMacCompanion } from "./mac-companion.ts";
 
-app.setName("Folio Reading Desk");
+const mac = process.platform === "darwin";
+const profileName = "Folio Reading Desk";
+app.setName(mac ? "拾页" : profileName);
 const profileOverride = process.env.FOLIO_TEST_USER_DATA_DIR?.trim();
-if (profileOverride) {
-  const testFolder = resolve(profileOverride);
-  mkdirSync(testFolder, { recursive: true });
-  app.setPath("userData", testFolder);
+if (profileOverride || mac) {
+  const folder = profileOverride ? resolve(profileOverride) : join(app.getPath("appData"), profileName);
+  mkdirSync(folder, { recursive: true });
+  app.setPath("userData", folder);
 }
 const loginArgument = "--folio-login";
 const loginItemName = "FolioReadingDesk";
-const startupAvailable = app.isPackaged && process.platform === "win32" && !profileOverride;
-let startInTray = startupAvailable && process.argv.includes(loginArgument);
+const startupAvailable = app.isPackaged && (mac || process.platform === "win32") && !profileOverride;
+let startInTray = startupAvailable && !mac && process.argv.includes(loginArgument);
 
 function startupStatus(): StartupStatus {
   if (!startupAvailable) return {available:false,enabled:false};
+  if (mac) return {available:true,enabled:app.getLoginItemSettings().openAtLogin};
   const {launchItems} = app.getLoginItemSettings({path:process.execPath,args:[loginArgument]});
   const enabled = launchItems.some(item => item.scope === "user" && item.name === loginItemName && item.enabled &&
     item.path.toLowerCase() === process.execPath.toLowerCase() && item.args.length === 1 && item.args[0] === loginArgument);
@@ -42,10 +46,11 @@ function startupStatus(): StartupStatus {
 function setStartup(value: unknown): StartupStatus {
   if (value === undefined) return startupStatus();
   if (typeof value !== "boolean") throw Error("开机自启动设置无效。");
-  if (!startupAvailable) throw Error("此运行环境不支持更改 Windows 自启动。");
-  app.setLoginItemSettings({name:loginItemName,path:process.execPath,args:[loginArgument],openAtLogin:value});
+  if (!startupAvailable) throw Error("请在已安装的拾页中设置登录时启动。");
+  if (mac) app.setLoginItemSettings({openAtLogin:value});
+  else app.setLoginItemSettings({name:loginItemName,path:process.execPath,args:[loginArgument],openAtLogin:value});
   const status = startupStatus();
-  if (status.enabled !== value) throw Error("Windows 未应用开机自启动设置，请在 Windows 的「启动应用」中核对。");
+  if (status.enabled !== value) throw Error(mac ? "请在系统设置的「登录项与扩展」中核对拾页的启动权限。" : "Windows 未应用开机自启动设置，请在 Windows 的「启动应用」中核对。");
   return status;
 }
 const page = join(__dirname, "index.html");
@@ -434,7 +439,10 @@ ipcMain.handle("folio:clipboard", (event) => {
 });
 ipcMain.handle("folio:folder", async (event) => {
   trusted(event);
-  const err = await shell.openPath(join(__dirname, "browser-companion"));
+  const folder = mac && app.isPackaged
+    ? await publishMacCompanion(process.resourcesPath, app.getPath("userData"))
+    : join(__dirname, "browser-companion");
+  const err = await shell.openPath(folder);
   if (err) throw Error("无法打开浏览器扩展目录：" + err);
 });
 ipcMain.handle("folio:assist", async (event, q: Query) => {
@@ -476,14 +484,17 @@ function openPlannedLesson() {
   win?.webContents.send("folio:start-daily");
 }
 function hideToTray(window: BrowserWindow) {
-  tray = new Tray(join(__dirname, "tray.png"));
+  const icon = join(__dirname, "tray.png");
+  tray = new Tray(mac ? nativeImage.createFromPath(icon).resize({width:18,height:18}) : icon);
   tray.setToolTip("拾页 · 日常英语学习");
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "打开拾页", click: revealWindow },
     { label: "退出拾页", click: () => app.quit() },
   ]));
-  tray.on("click", revealWindow);
-  tray.on("balloon-click", openPlannedLesson);
+  if (!mac) {
+    tray.on("click", revealWindow);
+    tray.on("balloon-click", openPlannedLesson);
+  }
   window.hide();
 }
 function open() {
@@ -512,7 +523,7 @@ function open() {
     void dialog.showMessageBox(window, {
       title: "关闭拾页",
       message: "关闭窗口后，拾页要继续运行吗？",
-      detail: "在后台运行时，浏览器助手和学习提醒继续工作。可从任务栏通知区域重新打开拾页。",
+      detail: mac ? "浏览器助手和学习提醒会继续工作。可从菜单栏或程序坞重新打开拾页。" : "在后台运行时，浏览器助手和学习提醒继续工作。可从任务栏通知区域重新打开拾页。",
       buttons: ["在后台运行", "完全退出", "取消"],
       defaultId: 0,
       cancelId: 2,
@@ -555,7 +566,15 @@ else {
   app.on("before-quit", () => { quitting = true; });
   app.on("will-quit", () => {removeTray(); studyNotification?.close();});
   app.whenReady().then(async () => {
-    Menu.setApplicationMenu(null);
+    if (mac) {
+      if (startupAvailable) startInTray = app.getLoginItemSettings().wasOpenedAtLogin;
+      Menu.setApplicationMenu(Menu.buildFromTemplate([
+        {role:"appMenu"},
+        {label:"编辑",role:"editMenu"},
+        {label:"窗口",submenu:[{role:"minimize"},{role:"close"}]},
+      ]));
+      app.on("activate", () => { if (tray || win?.isMinimized()) revealWindow(); });
+    } else Menu.setApplicationMenu(null);
     const folder = app.getPath("userData");
     await mkdir(folder, { recursive: true });
     library = desktopStore(folder);

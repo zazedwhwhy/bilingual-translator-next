@@ -614,6 +614,7 @@ test("the browser action popup hands an offline capture to the page before losin
     },
     chrome: {
       permissions: { contains: async () => false },
+      commands: { getAll: async () => [{ name: "study-here", shortcut: "⌥⇧J" }] },
       runtime: { getManifest: () => browserManifest, getURL: (path) => path },
       storage: { local: { get: async () => ({ folioPair: "token", folioSource: "folio" }) } },
       tabs: { query: async () => [{ id: 42, url: lessonClip.url }] },
@@ -624,6 +625,7 @@ test("the browser action popup hands an offline capture to the page before losin
       } },
     },
   });
+  assert.match(document.getElementById("shortcut-hint").textContent, /⌥⇧J/);
   document.getElementById("meaning").value = "锻炼";
   await click(document.getElementById("save"));
   assert.equal(handoffs.length, 1, document.getElementById("status").textContent);

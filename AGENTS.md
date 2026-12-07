@@ -1,21 +1,10 @@
-# 拾页 Folio
+# Folio
 
-拾页帮助用户从自己选择的网页和视频中积累英语表达。学习路径从主动收录词句开始，再通过日课和来源复盘练习原句理解、听读和表达回忆。当前操作流程见 [桌面版手册](desk/README.zh-CN.md)。
+Folio turns sentences saved from a page or video into English lessons. The [desktop guide](desk/README.md) follows the user from installation through browser pairing and review.
 
-- 学习任务、复习间隔和 AI 出题见 [日课设计](docs/daily-ai-learning.md)。来源复盘和原句搭配见 [词汇学习调研](docs/baicizhan-vocabulary.md)及桌面版手册。
-- 涉及浏览器摘录、学习库、翻译器适配或模型请求时，查看[数据流](docs/data-flow.md)及 [FluentRead 适配说明](docs/fluentread-folio-integration.md)中的相关部分。
-- 扩展或共享学习逻辑用 `npm test` 验证，桌面 TypeScript 用 `npm --prefix desk run check` 验证。交付 Windows 包时运行 `npm --prefix desk run package:win`。记录真机、浏览器和在线服务验证的实际范围。
+- For scheduling, AI-generated questions or source review, consult the [daily lesson design](docs/daily-ai-learning.md) and [vocabulary study notes](docs/baicizhan-vocabulary.md).
+- For browser capture, library storage or provider requests, trace the relevant flow in the [data-flow notes](docs/data-flow.md). The [FluentRead integration notes](docs/fluentread-folio-integration.md) cover how the companion reads the original sentence and its translation.
+- Use `npm test` for the extensions and shared learning logic, and `npm --prefix desk run check` for desktop TypeScript. The [desktop package workflow](.github/workflows/desktop.yml) builds and exercises the packaged app on each OS with a temporary library. Record browser, hardware and paid-provider checks separately.
+- For a release or rollback, follow the version tags in the [project README](README.md#version-history). Preserve published tags and user libraries.
 
-## Agent skills
-
-### Issue tracker
-
-规格和任务用 `.scratch/` 下的 Markdown 追踪。见 [Issue tracker](docs/agents/issue-tracker.md)。
-
-### Triage labels
-
-沿用 Matt Pocock 默认的五个分诊状态。见 [Triage labels](docs/agents/triage-labels.md)。
-
-### Domain docs
-
-单一上下文，术语放在仓库根目录的 `GLOSSARY.md`，架构决策放在 `docs/adr/`。见 [Domain docs](docs/agents/domain.md)。
+Use the [glossary](GLOSSARY.md) and [architecture decisions](docs/adr/) when changing how the app models a word sense or records an answer. The [domain guide](docs/agents/domain.md) explains when to add a decision. Local specifications live under `.scratch/`. See the [issue tracker](docs/agents/issue-tracker.md) and [triage labels](docs/agents/triage-labels.md) when working on an issue.

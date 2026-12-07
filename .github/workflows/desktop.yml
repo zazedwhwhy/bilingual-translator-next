@@ -1,0 +1,65 @@
+name: Desktop packages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desk/package-lock.json
+      - run: npm ci
+      - run: npm --prefix desk ci
+      - run: npm test
+      - run: npm --prefix desk run check
+      - name: Build and open the Windows portable ZIP
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          npm --prefix desk run package:win
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $zip = Get-Item 'dist/Folio-Learn-*-win-x64.zip'
+          $unpacked = Join-Path $env:RUNNER_TEMP 'folio-portable'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $unpacked
+          $exe = Join-Path $unpacked "$($zip.BaseName)/Folio.exe"
+          node test/folio-packaged-smoke.mjs $exe
+      - name: Build and verify the universal Mac package
+        if: runner.os == 'macOS'
+        run: |
+          npm --prefix desk run package:mac
+          hdiutil verify dist/macos/*.dmg
+          app=(dist/macos/mac-universal/*.app)
+          codesign --verify --deep --strict "${app[0]}"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${app[0]}/Contents/Info.plist")
+          lipo "${app[0]}/Contents/MacOS/$executable" -verify_arch arm64 x86_64
+          node test/folio-packaged-smoke.mjs "${app[0]}/Contents/MacOS/$executable"
+      - name: Save the tested package
+        uses: actions/upload-artifact@v7
+        with:
+          name: folio-${{ runner.os }}
+          path: |
+            dist/*-win-x64.zip
+            dist/macos/*.dmg
+          if-no-files-found: error
+          compression-level: 0
