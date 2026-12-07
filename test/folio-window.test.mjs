@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { mkdtemp, rmdir } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
+
+async function launch(t, args = []) {
+  const folder = await mkdtemp(join(tmpdir(), "folio-window-"));
+  t.after(() => rmdir(folder));
+  const filename = fileURLToPath(new URL("../desk/app/main.ts", import.meta.url));
+  const main = buildSync({
+    entryPoints: [filename], bundle: true, platform: "node", format: "cjs",
+    external: ["electron"], write: false,
+  }).outputFiles[0].text;
+
+  let window;
+  let tray;
+  let exited = false;
+  let options;
+  let respond;
+  let ready;
+  let loginItem;
+  const loginCalls = [];
+  const handlers = new Map();
+  const execPath = join(folder,"Folio.exe");
+  const delivered = [];
+  const app = new EventEmitter();
+  Object.assign(app, {
+    isPackaged: true,
+    setName() {},
+    getPath: () => folder,
+    requestSingleInstanceLock: () => true,
+    whenReady: () => ({ then(callback) { ready = callback(); } }),
+    getLoginItemSettings(settings) {
+      const matches = loginItem?.path === settings.path &&
+        JSON.stringify(loginItem.args) === JSON.stringify(settings.args);
+      return {openAtLogin:matches, executableWillLaunchAtLogin:matches, launchItems:matches ? [{...loginItem,scope:"user",enabled:true}] : []};
+    },
+    setLoginItemSettings(settings) {
+      loginCalls.push(settings);
+      loginItem = settings.openAtLogin ? settings : undefined;
+    },
+    quit() {
+      app.emit("before-quit");
+      window.close();
+      if (!window.closed) return;
+      app.emit("will-quit");
+      exited = true;
+    },
+  });
+  class Window extends EventEmitter {
+    webContents = Object.assign(new EventEmitter(), {
+      setWindowOpenHandler() {}, session: { setPermissionRequestHandler() {} }, send: name => delivered.push(name),
+      mainFrame: {url:pathToFileURL(join(dirname(filename),"index.html")).href},
+    });
+    visible = false;
+    closed = false;
+    constructor() { super(); window = this; }
+    async loadFile() { this.emit("ready-to-show"); }
+    isMinimized() { return false; }
+    showInactive() { this.show(); }
+    show() { this.visible = true; }
+    focus() {}
+    hide() { this.visible = false; }
+    close() {
+      let prevented = false;
+      this.emit("close", { preventDefault() { prevented = true; } });
+      if (prevented) return;
+      this.closed = true;
+      this.hide();
+      this.emit("closed");
+    }
+  }
+  class Tray extends EventEmitter {
+    constructor() { super(); tray = this; }
+    setToolTip() {}
+    setContextMenu(menu) { this.menu = menu; }
+    destroy() { this.destroyed = true; }
+  }
+  const electron = {
+    app, BrowserWindow: Window, Tray,
+    dialog: { showMessageBox(_window, settings) {
+      options = settings;
+      return new Promise((resolve) => { respond = resolve; });
+    } },
+    ipcMain: { handle(name,listener) {handlers.set(name,listener);} },
+    Menu: { setApplicationMenu() {}, buildFromTemplate: (items) => items },
+    screen: Object.assign(new EventEmitter(), {
+      getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+      getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1200, height: 800 } }),
+    }),
+    powerMonitor: new EventEmitter(),
+  };
+  const require = createRequire(import.meta.url);
+  runInNewContext(main, {
+    __dirname: dirname(filename),
+    require: (id) => id === "electron" ? electron : require(id),
+    process:{platform:"win32",argv:[execPath,...args],execPath,env:{}}, Buffer,
+    fetch: async () => { throw new Error("Unexpected network request"); },
+  });
+  await ready;
+  return {app,window,delivered,loginCalls,execPath,get tray() {return tray;},get exited() {return exited;},
+    get options() {return options;},respond(value) {respond(value);},study(cmd,data) {
+      const sender = window.webContents;
+      return handlers.get("folio:study")({sender,senderFrame:sender.mainFrame},cmd,data);
+    }};
+}
+
+test("closing Folio can cancel, hide to the tray, reopen, or quit", async (t) => {
+  const session = await launch(t);
+  const {window,respond,delivered} = session;
+
+  window.close();
+  assert.equal(window.closed, false, "closing should ask before destroying the window");
+  assert.deepEqual([...session.options.buttons], ["在后台运行", "完全退出", "取消"]);
+  respond({ response: session.options.cancelId });
+  await setImmediate();
+  assert.equal(window.visible, true);
+
+  window.close();
+  respond({ response: session.options.buttons.indexOf("在后台运行") });
+  await setImmediate();
+  assert.equal(window.visible, false);
+  assert.equal(session.exited, false);
+  const tray = session.tray;
+  assert.ok(tray.menu.some((item) => item.label === "退出拾页"));
+
+  tray.menu.find((item) => item.label === "打开拾页").click();
+  assert.equal(window.visible, true);
+  assert.equal(tray.destroyed, true);
+
+  window.close();
+  respond({response:0});
+  await setImmediate();
+  session.tray.emit("balloon-click");
+  assert.equal(window.visible,true);
+  assert.deepEqual(delivered,["folio:start-daily"]);
+
+  window.close();
+  respond({ response: session.options.buttons.indexOf("完全退出") });
+  await setImmediate();
+  assert.equal(window.closed, true);
+  assert.equal(session.exited, true);
+});
+
+test("the startup setting registers this executable and can remove its own entry", async t => {
+  const {study,loginCalls,execPath} = await launch(t);
+  assert.equal((await study("startup")).enabled,false);
+  assert.equal(loginCalls.length,0);
+  assert.equal((await study("startup",true)).enabled,true);
+  assert.equal(loginCalls[0].path,execPath);
+  assert.deepEqual([...loginCalls[0].args],["--folio-login"]);
+  assert.equal((await study("startup",false)).enabled,false);
+  assert.equal(loginCalls[1].name,loginCalls[0].name);
+  await assert.rejects(study("startup","true"),/设置无效/);
+});
+
+test("starting at Windows sign-in stays in the tray until a manual launch", async t => {
+  const session = await launch(t,["--folio-login"]);
+  assert.equal(session.window.visible,false);
+  const tray = session.tray;
+  assert.ok(tray);
+  session.app.emit("second-instance",{},[session.execPath,"--folio-login"]);
+  assert.equal(session.window.visible,false);
+  session.app.emit("second-instance",{},[session.execPath]);
+  assert.equal(session.window.visible,true);
+  assert.equal(tray.destroyed,true);
+});

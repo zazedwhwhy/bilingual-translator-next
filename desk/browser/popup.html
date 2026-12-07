@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>拾页 · 随手学英语</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        width: 358px;
+        margin: 0;
+        padding: 19px;
+        background: #faf9f1;
+        color: #244536;
+        font:
+          14px/1.5 "Segoe UI",
+          "Microsoft YaHei UI",
+          sans-serif;
+      }
+      h1 {
+        font-size: 21px;
+        margin: 0;
+      }
+      blockquote {
+        margin: 10px 0;
+        padding: 9px 12px;
+        border-left: 3px solid #bf954a;
+        background: white;
+        font:
+          18px/1.4 Georgia,
+          serif;
+        overflow-wrap: anywhere;
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+      }
+      button {
+        border: 1px solid #a9b9a6;
+        border-radius: 4px;
+        background: white;
+        color: inherit;
+        padding: 5px 8px;
+        margin: 3px 2px 3px 0;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      button.primary {
+        background: #24513e;
+        color: white;
+      }
+      input,
+      textarea,
+      select {
+        width: 100%;
+        border: 1px solid #b7c4b2;
+        padding: 6px;
+        border-radius: 4px;
+      }
+      textarea {
+        min-height: 48px;
+      }
+      label {
+        display: block;
+        margin-top: 6px;
+      }
+      small,
+      #status,
+      .muted {
+        font-size: 12px;
+        color: #59695b;
+      }
+      #status {
+        color: #784618;
+      }
+      details {
+        margin-top: 10px;
+      }
+      p {
+        margin: 7px 0;
+      }
+      #answer {
+        white-space: pre-line;
+      }
+      #source {
+        overflow-wrap: anywhere;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>拾页</h1>
+    <p class="muted">在页面按 Alt+Shift+J 原位学习，Esc 关闭。也可右键选区。</p>
+    <label>译文来源<select id="provider">
+      <option value="folio">拾页 · 词典与 AI</option>
+      <option value="next">双语阅读 Next · 网页双语段落</option>
+      <option value="fluentread">流畅阅读 FluentRead · 网页双语段落</option>
+    </select></label>
+    <p id="source" class="muted"></p>
+    <div id="study" hidden>
+      <blockquote id="context" lang="en"></blockquote>
+      <p id="page-translation" hidden></p>
+      <label>想学的词、表达或句式<input id="term" maxlength="600" /></label
+      ><small>可以在上方原句里划选，也可以直接修改。</small>
+      <p id="known"></p>
+      <input id="reading" maxlength="500" placeholder="它在这个新语境中的意思" aria-label="独立回想的意思" hidden />
+      <div>
+        <button id="reencounter" hidden>记录重遇</button
+        ><button id="independent" hidden>我看懂了 · 记下重遇</button
+        ><button id="lookup">看词义</button
+        ><button id="explain">AI 解释用法</button
+        ><button id="translate">翻译整句</button>
+      </div>
+      <p id="answer"></p>
+      <label
+        >我的释义<textarea id="meaning" maxlength="12000"></textarea>
+      </label>
+      <label
+        >收录为<select id="kind">
+          <option>词汇</option>
+          <option>表达</option>
+          <option>句式</option>
+        </select></label
+      ><button class="primary" id="save">收进学习库</button
+      ><button id="save-for-later">先收藏</button
+      ><button id="defer" hidden>先存原句，稍后补释义</button>
+      ><button id="file">保存片段文件</button>
+      <div id="capture-actions"></div>
+    </div>
+    <p id="status" role="status"></p>
+    <button id="here">在原页面打开学习卡</button>
+    <button id="shortcut">设置快捷键</button>
+    <details id="fluentread-settings">
+      <summary>FluentRead 浮窗收录</summary>
+      <p>允许在普通网页的 FluentRead 划词浮窗里显示「收录到拾页」。点击收录时，词句和释义会发送到本机学习库。</p>
+      <button id="fluentread-toggle" disabled>正在检查权限…</button>
+      <p id="fluentread-status" role="status"></p>
+    </details>
+    <button id="again">重新取句</button>
+    <details id="pairing">
+      <summary>连接桌面学习库</summary>
+      <p id="connection-status" role="status"></p>
+      <p>
+        在拾页桌面端点「连接浏览器」复制配对码，粘贴到这里。使用时保持桌面端运行。
+      </p>
+      <input id="token" type="password" aria-label="配对码" /><button id="pair">
+        配对
+      </button>
+    </details>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -1,8 +1,17 @@
 import { providers } from "../providers/registry.js";
+import { collectEncounter, downloadEncounter } from "./folio-export.js";
 import { setupVideoPanel } from "./video-popup.js";
 import { mountAutoSwitch } from "./auto-switch.js";
 import { mountQuickSettings } from "./quick-settings.js";
 const $ = (id) => document.getElementById(id);
+$("folio-export").onclick = async () => {
+  try {
+    downloadEncounter(await collectEncounter());
+    $("folio-status").textContent = "已请求下载。在拾页学习台的「手动摘录」中打开 .folio 文件。";
+  } catch (error) {
+    $("folio-status").textContent = error.message;
+  }
+};
 let tabId,
   busy = false,
   state = { phase: "idle" };

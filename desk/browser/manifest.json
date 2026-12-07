@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "拾页 · 随手学英语",
+  "version": "0.6.0",
+  "description": "从当前网页选区或 YouTube 正在显示的字幕查义、收录和回忆。",
+  "permissions": ["activeTab", "scripting", "storage", "contextMenus"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "commands": {
+    "study-here": {
+      "suggested_key": { "default": "Alt+Shift+J" },
+      "description": "在原处学习所选词句、网站文字或当前字幕"
+    }
+  },
+  "host_permissions": ["http://127.0.0.1/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "学习选区或当前字幕"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "overlay.js",
+        "capture.js",
+        "fluentread-card.js",
+        "here.js",
+        "src/ui/folio-export.js",
+        "src/content/encounter.js",
+        "src/content/plugin-pair.js",
+        "src/content/learning-context.js",
+        "src/content/extractor.js",
+        "src/learning/encounter.js"
+      ],
+      "matches": ["http://*/*", "https://*/*"]
+    }
+  ]
+}

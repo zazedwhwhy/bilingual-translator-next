@@ -1,0 +1,48 @@
+import { hasExpressionTarget } from "../../src/learning/expression.js";
+import { readFile } from "node:fs/promises";
+import { gunzipSync } from "node:zlib";
+import { join } from "node:path";
+type Dictionary = {
+  entries: Record<string, string>;
+  aliases: Record<string, string>;
+};
+let data: Promise<Dictionary> | undefined;
+export async function lookup(word: string, folder: string) {
+  if (
+    typeof word !== "string" ||
+    word.length > 200 ||
+    !/^[a-z]+(?:[ ’'-][a-z]+)*$/i.test(word)
+  )
+    return null;
+  const normalized = word.toLowerCase().replaceAll("’", "'");
+  if (!data)
+    data = readFile(join(folder, "dictionary.json.gz")).then((bytes) =>
+      JSON.parse(gunzipSync(bytes).toString("utf8")),
+    );
+  let dictionary: Dictionary;
+  try {
+    dictionary = await data!;
+  } catch (error) {
+    data = undefined;
+    throw new Error("离线词库读取失败，请重新解压完整安装包。", {
+      cause: error,
+    });
+  }
+  const base = Object.hasOwn(dictionary.entries, normalized)
+    ? normalized
+    : Object.hasOwn(dictionary.aliases, normalized)
+      ? dictionary.aliases[normalized]
+      : null;
+  return base ? { base, meaning: dictionary.entries[base] } : null;
+}
+
+export type BaseFormLookup = (word:string) => Promise<string | undefined>;
+
+export async function hasTargetEvidence(question:{term:string;expected:string}, evidence:string, baseOf?:BaseFormLookup) {
+  if (hasExpressionTarget(question,evidence)) return true;
+  if (!baseOf) return false;
+  const words = [...new Set(evidence.toLowerCase().match(/[a-z]+/g) ?? [])];
+  const lemmas = new Map(await Promise.all(words.map(async word => [word,await baseOf(word)] as const)));
+  const normalized = evidence.replace(/[a-z]+/gi,word => lemmas.get(word.toLowerCase()) ?? word);
+  return hasExpressionTarget(question,normalized);
+}

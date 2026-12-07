@@ -1,5 +1,9 @@
 # 双语阅读 Next · 0.4.0
 
+## 拾页 · 日常英语学习 Windows demo
+
+网页选区、网站提示、论坛表达和视频当前字幕都可以成为学习材料。浏览器原位求助并收录真实语境，桌面端负责表达库和间隔复习。[Windows 体验与构建说明](desk/README.zh-CN.md) · [学习方法与技术调研](docs/reading-app-research.md)
+
 ## 开源许可
 
 本项目自有代码采用 [MIT License](LICENSE)，版权归 zazedwhwhy 所有。

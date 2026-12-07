@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>拾页 · 日常英语学习</title>
+    <link rel="stylesheet" href="desk.css" />
+  </head>
+  <body class="compact">
+    <section id="mini" aria-label="拾页常驻小窗">
+      <div class="mini-head"><strong>拾页</strong><span id="mini-count">正在读取学习库…</span></div>
+      <p id="mini-task" aria-live="polite"></p>
+      <div class="mini-actions"><button id="mini-review" class="solid">开始今日学习</button><button id="mini-expand" class="outline">打开学习台</button></div>
+      <div id="mini-reminder" hidden><button id="mini-snooze">30 分钟后提醒</button><button id="mini-mute">今天静音</button></div>
+      <p id="mini-error" role="status" hidden></p>
+    </section>
+    <aside class="rail">
+      <div class="brand">
+        <i class="book-icon" aria-hidden="true"></i>
+        <div><b>拾页</b><small>Folio English</small></div>
+      </div>
+      <nav aria-label="工作区">
+        <button data-page="read">今日学习</button>
+        <button data-page="growth">成长路线</button>
+        <button data-page="library">表达库 <em id="total"></em></button>
+      </nav>
+      <div class="rail-foot">
+        <button id="import">＋ 手动摘录</button
+        ><button id="pair">连接浏览器</button
+        ><button id="settings">⚙ 设置</button>
+      </div>
+    </aside>
+    <main>
+      <header class="bar">
+        <strong id="section-title">学习台</strong
+        ><span id="connection-label">本地阅读</span><button id="mini-return" class="outline">收回右下角</button>
+      </header>
+      <div id="notice" role="status" hidden></div>
+      <div id="view"></div>
+    </main>
+    <dialog id="dialog">
+      <form method="dialog">
+        <button class="close" aria-label="关闭">×</button>
+      </form>
+      <div id="dialog-body"></div>
+    </dialog>
+    <script src="renderer.js" defer></script>
+  </body>
+</html>

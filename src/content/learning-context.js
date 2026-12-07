@@ -1,11 +1,11 @@
 import { textOf } from "./extractor.js";
-const excluded =
-  'input,textarea,select,[contenteditable],form,nav,header,footer,aside,script,style,[data-bt-next],[aria-hidden="true"],[hidden]';
+export const editingFields = 'input,textarea,select,form,[contenteditable]:not([contenteditable="false" i])';
+const excluded = `${editingFields},nav,header,footer,aside,script,style,[data-bt-next],[aria-hidden="true"],[hidden]`;
 export function allowed(el) {
   return (
     el instanceof Element &&
     !el.closest(excluded) &&
-    !el.querySelector("input,textarea,[contenteditable],form") &&
+    !el.querySelector(editingFields) &&
     el.getClientRects().length &&
     getComputedStyle(el).visibility === "visible"
   );
@@ -18,7 +18,7 @@ export function nearbyContext(source) {
   if (!allowed(block)) return "";
   return textOf(block).slice(0, 2000);
 }
-export function articleText() {
+export function articleText(limit = 18000) {
   const root =
     document.querySelector('article,main,[role="main"]') || document.body;
   return [...root.querySelectorAll("p,h1,h2,h3,li,blockquote")]
@@ -27,5 +27,5 @@ export function articleText() {
     .map((el) => textOf(el))
     .filter(Boolean)
     .join("\n")
-    .slice(0, 18000);
+    .slice(0, limit);
 }
