@@ -74,15 +74,17 @@
       button, input, select, textarea { font: inherit; color: inherit; }
       :focus-visible { outline: 2px solid var(--berry); outline-offset: 2px; }
       button {
-        border: 1px solid var(--rule);
+        border: 1px solid #DFB0C1;
         border-radius: 6px;
-        background: var(--paper);
+        background: #FFF9FB;
+        box-shadow: 0 1.5px 0 #E6BCCB;
         padding: 4px 8px;
         margin: 4px 4px 4px 0;
         cursor: pointer;
       }
       button:disabled { opacity: 0.55; cursor: default; }
       button:enabled:hover { background: var(--accent-soft); }
+      button:enabled:active { box-shadow: 0 0.5px 0 #E6BCCB; }
       button.primary {
         background: var(--primary-fill);
         color: #fff;

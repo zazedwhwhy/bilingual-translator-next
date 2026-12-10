@@ -532,6 +532,7 @@ dialog {
 }
 dialog[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background: #4c2b375c; }
+body:not(.compact):not(.is-maximized) dialog::backdrop { clip-path: inset(0 round 14px); }
 dialog h2 {
   margin: 0;
   font: 700 26px/1.28 var(--display-zh);
@@ -772,6 +773,7 @@ body.compact {
   border-top: 1.5px dashed #D69BB0;
 }
 .week-panel h2, .notebook-section h2 { font: 700 19px/1.35 var(--display-zh); margin: 0; }
+.notebook-section h2 { margin-bottom: 8px; }
 .week-panel p { margin: 8px 0; }
 .week-panel details > summary, .notebook-section details > summary { padding: 4px 0; }
 .week-panel .notebook-section { margin-top: 16px; padding-top: 16px; border-top: 1px dashed #D69BB0; }

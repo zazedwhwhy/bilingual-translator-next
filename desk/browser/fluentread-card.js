@@ -136,7 +136,7 @@ export function watchFluentRead() {
     alternatives.dataset.folioSaveAlternatives = "";
     alternatives.style.cssText = controls.style.cssText;
     toolbar.insertBefore(button, toolbar.querySelector(".fr-close-btn"));
-    toolbar.parentElement.after(status, controls, alternatives, stampStates);
+    toolbar.parentElement.after(status, controls, alternatives);
     const message = (text) => { status.textContent = text; };
     function stillShowing(clip) {
       const original = originalText(card).toLowerCase().replaceAll("’", "'");
@@ -213,7 +213,7 @@ export function watchFluentRead() {
       return item;
     }
     bind(button,() => collect());
-    alternatives.append(extra("先收藏",() => collect(true)),extra("记录重遇",async () => {
+    alternatives.append(stampStates, extra("先收藏",() => collect(true)),extra("记录重遇",async () => {
       capture.reset();
       const {clip} = readCard(card,boundRange);
       selected = {clip,url:location.href};

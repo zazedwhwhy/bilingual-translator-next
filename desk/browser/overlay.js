@@ -144,8 +144,17 @@ export async function openOverlay(chosen, initialCapture) {
     p { margin: 8px 0; overflow-wrap: anywhere; }
     button, textarea, input { font: inherit; color: inherit; }
     button, textarea, input { border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); }
-    button { border-radius: 6px; cursor: pointer; padding: 4px 8px; margin: 2px 4px 2px 0; }
+    button {
+      border: 1px solid #DFB0C1;
+      border-radius: 6px;
+      background: #FFF9FB;
+      box-shadow: 0 1.5px 0 #E6BCCB;
+      cursor: pointer;
+      padding: 4px 8px;
+      margin: 2px 4px 2px 0;
+    }
     button:enabled:hover { background: var(--accent-soft); }
+    button:enabled:active { box-shadow: 0 0.5px 0 #E6BCCB; }
     button:disabled { opacity: .55; cursor: default; }
     button.primary {
       background: var(--primary-fill);
