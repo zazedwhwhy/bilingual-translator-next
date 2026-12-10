@@ -78,9 +78,59 @@ export async function openOverlay(chosen, initialCapture) {
   const root = host.attachShadow({ mode: "closed" });
   const css = document.createElement("style");
   css.textContent = `
-    :host{color-scheme:light}*{box-sizing:border-box}.card{width:min(350px,92vw);max-height:min(440px,76vh);overflow:auto;background:#fffef9;color:#233e30;border:1px solid #aabca8;border-top:3px solid #427256;border-radius:9px;padding:12px 14px;box-shadow:0 5px 24px #17382235;font:14px/1.45 "Segoe UI","Microsoft YaHei UI",sans-serif}
-    header{font-weight:650;display:flex;justify-content:space-between;align-items:center}p{margin:6px 0;overflow-wrap:anywhere}button{cursor:pointer;color:#26533f;border:1px solid #c4d0be;border-radius:5px;background:#f7f8ef;padding:3px 8px;font:inherit;margin:2px 4px 2px 0}button:disabled{opacity:.55}small{color:#526a56}textarea,input{font:inherit;width:100%;border:1px solid #abbaaa;border-radius:4px;padding:5px}textarea{height:55px}.original{font:17px/1.4 Georgia,serif}.muted{font-size:12px}.flag{color:#865422}details{margin:5px 0}
-    input[type=checkbox]{width:auto;margin:0 5px}
+    :host { color-scheme: light; }
+    * { box-sizing: border-box; }
+    .card {
+      --ink: #4C2B37;
+      --muted: #845D6B;
+      --paper: #FFF6F9;
+      --accent-soft: #FFE0EB;
+      --rule: #ECC6D4;
+      --berry: #943651;
+      --serif: "New York", Georgia, "Songti SC", "SimSun", serif;
+      width: min(350px, 92vw);
+      max-height: min(440px, 76vh);
+      overflow: auto;
+      padding: 0 16px 12px;
+      border-radius: 4px 4px 8px 5px;
+      color: var(--ink);
+      background: repeating-linear-gradient(transparent 0 23px, #bc759019 23px 24px),
+        linear-gradient(135deg, var(--paper), #FFE9F0);
+      box-shadow: 0 3px 0 -1px #e1a3b8, 1px 8px 22px #4c2b3750;
+      font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "PingFang SC", "Hiragino Sans GB", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+      scrollbar-color: #d698ac transparent;
+      accent-color: #B94B6F;
+    }
+    ::selection { background: #FFE6A7; color: var(--ink); }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin: 0 -16px 8px;
+      padding: 6px 12px 6px 16px;
+      border-bottom: 1px dashed #b97c90;
+      background: #f8d6e2;
+      font-weight: 700;
+    }
+    p { margin: 8px 0; overflow-wrap: anywhere; }
+    button, textarea, input { font: inherit; color: inherit; }
+    button, textarea, input { border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); }
+    button { cursor: pointer; padding: 4px 8px; margin: 2px 4px 2px 0; }
+    button:enabled:hover { background: var(--accent-soft); }
+    button:disabled { opacity: .55; cursor: default; }
+    button.primary { background: var(--berry); color: var(--paper); border-color: transparent; }
+    button.primary:enabled:hover { background: #a24161; }
+    :focus-visible { outline: 2px solid var(--berry); outline-offset: 2px; }
+    textarea, input { width: 100%; padding: 4px 8px; }
+    textarea { height: 56px; }
+    input[type=checkbox] { width: auto; margin: 0 4px; }
+    .original { font: 17px/1.5 var(--serif); }
+    .muted, small { color: var(--muted); }
+    .muted { font-size: 12px; }
+    .flag { color: var(--berry); }
+    details { margin: 4px 0; }
+    summary { cursor: pointer; }
   `;
   root.append(css);
   const make = (tag, text = "") => {
@@ -91,8 +141,9 @@ export async function openOverlay(chosen, initialCapture) {
   const card = make("section");
   card.className = "card";
   card.setAttribute("aria-label", "拾页学习卡");
-  const btn = (label, fn) => {
+  const btn = (label, fn, className = "") => {
     const b = make("button", label);
+    if (className) b.className = className;
     b.type = "button";
     b.onclick = async (e) => {
       if (!e.isTrusted || b.disabled) return;
@@ -406,7 +457,7 @@ export async function openOverlay(chosen, initialCapture) {
     reading, remember,
     reveal,
     explain,
-    btn("收录", save),
+    btn("收录", save, "primary"),
     defer,
     btn("先收藏", () => save({saveForLater:true})),
     ...(clip.type === "web" ? [btn("记录重遇", showReencounters)] : []),

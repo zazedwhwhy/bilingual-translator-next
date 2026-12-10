@@ -4,92 +4,88 @@
     <meta charset="utf-8" />
     <title>拾页 · 随手学英语</title>
     <style>
-      * {
-        box-sizing: border-box;
+      :root {
+        --ink: #4C2B37;
+        --muted: #845D6B;
+        --accent-soft: #FFE0EB;
+        --paper: #FFF6F9;
+        --paper-note: #FFE9F0;
+        --rule: #ECC6D4;
+        --highlight: #FFE6A7;
+        --berry: #943651;
+        --serif: "New York", Georgia, "Songti SC", "SimSun", serif;
+        color-scheme: light;
+        accent-color: #B94B6F;
+        scrollbar-color: #d698ac transparent;
       }
+      * { box-sizing: border-box; }
+      ::selection { background: var(--highlight); color: var(--ink); }
       body {
         width: 358px;
         margin: 0;
-        padding: 19px;
-        background: #faf9f1;
-        color: #244536;
-        font:
-          14px/1.5 "Segoe UI",
-          "Microsoft YaHei UI",
-          sans-serif;
+        padding: 40px 20px 16px;
+        background: repeating-linear-gradient(transparent 0 23px, #bc75901d 23px 24px),
+          linear-gradient(135deg, var(--paper), var(--paper-note));
+        color: var(--ink);
+        font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "PingFang SC", "Hiragino Sans GB", "Segoe UI", "Microsoft YaHei UI", sans-serif;
       }
-      h1 {
-        font-size: 21px;
-        margin: 0;
+      body::before {
+        content: "";
+        position: absolute;
+        inset: 0 0 auto;
+        height: 28px;
+        background: radial-gradient(circle at 50% 50%, #fff5f8 3.5px, #b9758f 4px, transparent 4.5px)
+            center / 20px 28px no-repeat,
+          radial-gradient(circle at 50% 50%, #fff5f8 3.5px, #b9758f 4px, transparent 4.5px)
+            calc(50% - 20px) / 20px 28px no-repeat,
+          radial-gradient(circle at 50% 50%, #fff5f8 3.5px, #b9758f 4px, transparent 4.5px)
+            calc(50% + 20px) / 20px 28px no-repeat,
+          radial-gradient(circle at 50% 50%, #fff5f8 3.5px, #b9758f 4px, transparent 4.5px)
+            calc(50% - 40px) / 20px 28px no-repeat,
+          radial-gradient(circle at 50% 50%, #fff5f8 3.5px, #b9758f 4px, transparent 4.5px)
+            calc(50% + 40px) / 20px 28px no-repeat,
+          linear-gradient(#efbdcf, #f8dbe5);
+        border-bottom: 1px dashed #b97c90;
+        pointer-events: none;
       }
+      h1 { font: 700 25px/1.2 var(--serif); margin: 0; }
       blockquote {
-        margin: 10px 0;
-        padding: 9px 12px;
-        border-left: 3px solid #bf954a;
-        background: white;
-        font:
-          18px/1.4 Georgia,
-          serif;
+        margin: 8px 0;
+        padding: 8px 0;
+        border-block: 1px solid var(--rule);
+        font: 18px/1.5 var(--serif);
         overflow-wrap: anywhere;
       }
-      button,
-      input,
-      select,
-      textarea {
-        font: inherit;
-      }
+      button, input, select, textarea { font: inherit; color: inherit; }
+      :focus-visible { outline: 2px solid var(--berry); outline-offset: 2px; }
       button {
-        border: 1px solid #a9b9a6;
+        border: 1px solid var(--rule);
         border-radius: 4px;
-        background: white;
-        color: inherit;
-        padding: 5px 8px;
-        margin: 3px 2px 3px 0;
+        background: var(--paper);
+        padding: 4px 8px;
+        margin: 4px 4px 4px 0;
         cursor: pointer;
       }
-      button:disabled {
-        opacity: 0.5;
-      }
-      button.primary {
-        background: #24513e;
-        color: white;
-      }
-      input,
-      textarea,
-      select {
+      button:disabled { opacity: 0.55; cursor: default; }
+      button:enabled:hover { background: var(--accent-soft); }
+      button.primary { background: var(--berry); color: var(--paper); border-color: transparent; }
+      button.primary:enabled:hover { background: #a24161; }
+      input, textarea, select {
         width: 100%;
-        border: 1px solid #b7c4b2;
-        padding: 6px;
+        border: 1px solid var(--rule);
+        background: var(--paper);
+        padding: 6px 8px;
         border-radius: 4px;
       }
-      textarea {
-        min-height: 48px;
-      }
-      label {
-        display: block;
-        margin-top: 6px;
-      }
-      small,
-      #status,
-      .muted {
-        font-size: 12px;
-        color: #59695b;
-      }
-      #status {
-        color: #784618;
-      }
-      details {
-        margin-top: 10px;
-      }
-      p {
-        margin: 7px 0;
-      }
-      #answer {
-        white-space: pre-line;
-      }
-      #source {
-        overflow-wrap: anywhere;
-      }
+      textarea { min-height: 48px; }
+      label { display: block; margin-top: 8px; }
+      small, #status, .muted { font-size: 12px; color: var(--muted); }
+      #status { color: var(--berry); }
+      details { margin-top: 8px; }
+      summary { cursor: pointer; }
+      p { margin: 8px 0; }
+      #answer { white-space: pre-line; }
+      #source { overflow-wrap: anywhere; }
     </style>
   </head>
   <body>

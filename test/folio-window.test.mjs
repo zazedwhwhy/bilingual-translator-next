@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { setImmediate } from "node:timers/promises";
+import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
@@ -27,6 +27,7 @@ async function launch(t, args = [], {platform = "win32", login = false} = {}) {
   let respond;
   let ready;
   let loginItem;
+  let workArea = { x: 0, y: 0, width: 1200, height: 800 };
   const loginCalls = [];
   const handlers = new Map();
   const execPath = join(folder,"Folio.exe");
@@ -64,9 +65,22 @@ async function launch(t, args = [], {platform = "win32", login = false} = {}) {
     });
     visible = false;
     closed = false;
-    constructor() { super(); window = this; }
+    constructor(options) {
+      super();
+      window = this;
+      this.options = options;
+      const {x, y, width, height} = options;
+      this.bounds = {x, y, width, height};
+    }
     async loadFile() { this.emit("ready-to-show"); }
-    isMinimized() { return false; }
+    getBounds() { return {...this.bounds}; }
+    setBounds(bounds) { this.bounds = {...bounds}; }
+    setResizable(resizable) { this.resizable = resizable; }
+    setMinimumSize(width, height) { this.minSize = [width, height]; }
+    setAlwaysOnTop(onTop) { this.onTop = onTop; }
+    minimize() { this.minimized = true; }
+    isMinimized() { return !!this.minimized; }
+    restore() { this.minimized = false; }
     showInactive() { this.show(); }
     show() { this.visible = true; }
     focus() {}
@@ -97,7 +111,8 @@ async function launch(t, args = [], {platform = "win32", login = false} = {}) {
     Menu: { setApplicationMenu() {}, buildFromTemplate: (items) => items },
     screen: Object.assign(new EventEmitter(), {
       getCursorScreenPoint: () => ({ x: 0, y: 0 }),
-      getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1200, height: 800 } }),
+      getDisplayNearestPoint: () => ({ workArea }),
+      getDisplayMatching: () => ({ workArea }),
     }),
     powerMonitor: new EventEmitter(),
   };
@@ -105,11 +120,13 @@ async function launch(t, args = [], {platform = "win32", login = false} = {}) {
   runInNewContext(main, {
     __dirname: dirname(filename),
     require: (id) => id === "electron" ? electron : require(id),
-    process:{platform,argv:[execPath,...args],execPath,env:{}}, Buffer,
+    process:{platform,argv:[execPath,...args],execPath,env:{}}, Buffer, setTimeout, clearTimeout,
     fetch: async () => { throw new Error("Unexpected network request"); },
   });
   await ready;
-  return {app,window,delivered,loginCalls,execPath,get tray() {return tray;},get exited() {return exited;},
+  return {app,window,delivered,loginCalls,execPath,folder,
+    changeWorkArea(bounds) { workArea = bounds; electron.screen.emit("display-metrics-changed"); },
+    get tray() {return tray;},get exited() {return exited;},
     get options() {return options;},respond(value) {respond(value);},study(cmd,data) {
       const sender = window.webContents;
       return handlers.get("folio:study")({sender,senderFrame:sender.mainFrame},cmd,data);
@@ -120,7 +137,7 @@ test("closing Folio can cancel, hide to the tray, reopen, or quit", async (t) =>
   const session = await launch(t);
   const {window,respond,delivered} = session;
 
-  window.close();
+  await session.study("windowAction","close");
   assert.equal(window.closed, false, "closing should ask before destroying the window");
   assert.deepEqual([...session.options.buttons], ["在后台运行", "完全退出", "取消"]);
   respond({ response: session.options.cancelId });
@@ -151,6 +168,37 @@ test("closing Folio can cancel, hide to the tray, reopen, or quit", async (t) =>
   await setImmediate();
   assert.equal(window.closed, true);
   assert.equal(session.exited, true);
+});
+
+test("the transparent window returns to its dragged spot after a lesson and manual maximize", async t => {
+  const {window, study, folder, changeWorkArea} = await launch(t);
+  assert.equal(window.options.frame, false);
+  assert.equal(window.options.transparent, true);
+  assert.equal(window.options.hasShadow, false);
+  const dropped = {x: 280, y: 332, width: 376, height: 258};
+  window.setBounds(dropped);
+  window.emit("moved");
+  await delay(280);
+  assert.deepEqual(JSON.parse(await readFile(join(folder, "window-state.json"), "utf8")),
+    {compactPos: {x: 280, y: 332}});
+  await study("windowMode", "lesson");
+  assert.deepEqual(window.getBounds(), {x: 202, y: 36, width: 454, height: 554});
+  await study("windowMode", "expanded");
+  assert.equal(window.resizable, true);
+  assert.deepEqual(window.minSize, [680, 520]);
+  const expanded = window.getBounds();
+  assert.deepEqual(expanded, {x: 0, y: 0, width: 940, height: 700});
+  assert.equal(await study("windowAction", "toggleMaximize"), true);
+  assert.deepEqual(window.getBounds(), {x: 0, y: 0, width: 1200, height: 800});
+  assert.equal(await study("windowAction", "toggleMaximize"), false);
+  assert.deepEqual(window.getBounds(), expanded);
+  await study("windowAction", "minimize");
+  assert.equal(window.isMinimized(), true);
+  window.restore();
+  await study("windowMode", "compact");
+  assert.deepEqual(window.getBounds(), dropped);
+  changeWorkArea({x: 0, y: 24, width: 600, height: 500});
+  assert.deepEqual(window.getBounds(), {x: 224, y: 266, width: 376, height: 258});
 });
 
 test("the startup setting registers this executable and can remove its own entry", async t => {

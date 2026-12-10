@@ -449,9 +449,14 @@ function weeklyPanel() {
     el("p","","任选 " + weeklyTarget + " 天完成至少一条日课。已练 " + week.count + " 天。"));
   const strip = el("div","week-days");
   week.days.forEach((d,i) => {
-    const tile = el("span",d.studied ? "done" : "","一二三四五六日"[i] + (d.studied ? " ✓" : ""));
+    const tile = el("span",d.studied ? "done" : "","一二三四五六日"[i]);
     tile.setAttribute("aria-label",d.date + (d.studied ? " 已练" : " 尚无练习记录"));
     if (d.date === localDate()) tile.setAttribute("aria-current","date");
+    if (d.studied) {
+      const stamp = el("span", "day-stamp", "❀");
+      stamp.setAttribute("aria-hidden", "true");
+      tile.append(stamp);
+    }
     strip.append(tile);
   });
   panel.append(strip);
@@ -2465,6 +2470,7 @@ async function switchWindow(small: boolean, next?: Page) {
   await service("windowMode", small ? "compact" : "expanded");
   document.body.classList.remove("corner-lesson");
   document.body.classList.toggle("compact", small);
+  setMaximizeLabel(false);
   if (next) go(next);
 }
 async function launchDaily(includeCorrection = false) {
@@ -2478,7 +2484,22 @@ async function launchDaily(includeCorrection = false) {
   startDaily();
   if (!modal.open && document.body.classList.contains("corner-lesson")) await switchWindow(true);
 }
+function setMaximizeLabel(maximized: boolean) {
+  const button = document.querySelector<HTMLButtonElement>('[data-window-action="toggleMaximize"]');
+  if (!button) return;
+  const label = maximized ? "还原窗口" : "最大化";
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  document.body.classList.toggle("is-maximized", maximized);
+}
+
+async function runWindowAction(command: string) {
+  const maximized = await service("windowAction", command);
+  if (command === "toggleMaximize") setMaximizeLabel(maximized === true);
+}
+
 async function init() {
+  document.body.classList.add(window.folio.mac ? "platform-mac" : "platform-win");
   window.speechSynthesis?.getVoices();
   try {
     const saved = JSON.parse(localStorage.getItem(draftsKey) || "null");
@@ -2504,6 +2525,13 @@ async function init() {
     };
   }
   byId("mini-return").onclick = () => switchWindow(true).catch(displayError);
+  for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-window-action]")) {
+    button.addEventListener("click", () => runWindowAction(button.dataset.windowAction!).catch(displayError));
+  }
+  byId("window-bar").addEventListener("dblclick", event => {
+    if (!(event.target as HTMLElement).closest("button"))
+      runWindowAction("toggleMaximize").catch(displayError);
+  });
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-page]"))
     b.onclick = () => go(b.dataset.page as Page);
   byId("import").onclick = manual;

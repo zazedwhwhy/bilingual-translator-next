@@ -13,7 +13,9 @@
   },
   "host_permissions": ["http://127.0.0.1/*"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "icons": { "32": "icon.png" },
   "action": {
+    "default_icon": { "32": "icon.png" },
     "default_popup": "popup.html",
     "default_title": "学习选区或当前字幕"
   },

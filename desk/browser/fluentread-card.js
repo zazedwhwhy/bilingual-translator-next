@@ -61,6 +61,7 @@ function fluentReadRoot(host = document.getElementById(hostId)) {
   return host && chrome.dom?.openOrClosedShadowRoot(host);
 }
 
+const pinkUiFont = '-apple-system, BlinkMacSystemFont, "SF Pro Rounded", "PingFang SC", "Hiragino Sans GB", "Segoe UI", "Microsoft YaHei UI", sans-serif';
 const popupSelector = ".fr-translation-tooltip:not(.fr-reading-tooltip)";
 
 export function fluentReadSelection() {
@@ -112,9 +113,13 @@ export function watchFluentRead() {
     button.type = "button";
     button.setAttribute("data-folio-save", "");
     button.textContent = "收录到拾页";
-    button.style.cssText = "cursor:pointer;white-space:nowrap;font:inherit;font-size:12px;color:#215740;background:#e8f2eb;border:1px solid #abcab5;border-radius:5px;padding:3px 5px";
+    button.style.cssText = `
+      cursor:pointer; white-space:nowrap; font:600 12px/1.5 ${pinkUiFont};
+      color:#4C2B37; background:#FFE0EB; border:1px solid #d69ab0; border-radius:4px;
+      padding:4px 8px; box-shadow:0 1px 2px #4c2b371c;
+    `;
     status.setAttribute("role", "status");
-    status.style.cssText = "display:block;margin:0 8px;font-size:12px;color:inherit";
+    status.style.cssText = `display:block;margin:0 8px;font:12px/1.5 ${pinkUiFont};color:inherit`;
     status.dataset.folioSaveStatus = "";
     controls.dataset.folioSaveActions = "";
     controls.style.cssText = "margin:0 8px;font-size:12px;color:inherit";

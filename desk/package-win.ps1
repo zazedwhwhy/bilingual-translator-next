@@ -20,6 +20,8 @@ $stage = Join-Path $dist ([guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $stage | Out-Null
 Copy-Item -Path (Join-Path $ElectronDist '*') -Destination $stage -Recurse
 Rename-Item -LiteralPath (Join-Path $stage 'electron.exe') -NewName 'Folio.exe'
+node (Join-Path $PSScriptRoot 'package-win-icon.mjs') (Join-Path $stage 'Folio.exe')
+if ($LASTEXITCODE -ne 0) { throw 'Failed to apply the Folio executable icon' }
 $defaultApp = Join-Path $stage 'resources/default_app.asar'
 if (Test-Path -LiteralPath $defaultApp) { Remove-Item -LiteralPath $defaultApp }
 node (Join-Path $PSScriptRoot 'build.mjs') (Join-Path $stage 'resources/app')

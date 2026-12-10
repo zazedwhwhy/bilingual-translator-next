@@ -22,7 +22,7 @@ for (const [name, platform, format, extension] of [
     legalComments: "eof",
   });
 }
-for (const file of ["index.html", "desk.css", "tray.png"])
+for (const file of ["index.html", "desk.css", "paper-grain.svg", "icon.png", "tray.png"])
   await cp(path.join(here, "app", file), path.join(out, file));
 await writeFile(
   path.join(out, "package.json"),

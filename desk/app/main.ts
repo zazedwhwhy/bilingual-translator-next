@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, shell, Tray } from "electron";
-import type { IpcMainInvokeEvent } from "electron";
+import type { IpcMainInvokeEvent, Point, Rectangle } from "electron";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +19,7 @@ import { judgeExpression } from "./expression-judge.ts";
 import { amendEncounter, applyEncounterCredit, rememberEncounter } from "../../src/learning/reencounter.js";
 import { localUsage, priorMeaning } from "./meaning.ts";
 import { publishMacCompanion } from "./mac-companion.ts";
+import { anchorNearPoint, clampBoundsToWorkArea, loadWindowState, saveWindowState } from "./window-state.ts";
 
 const mac = process.platform === "darwin";
 const profileName = "Folio Reading Desk";
@@ -225,6 +226,8 @@ ipcMain.handle("folio:study", async (event, cmd: string, data: any) => {
       if (!["compact","lesson","expanded"].includes(data)) throw Error("窗口模式无效。");
       setWindowMode(data);
       return;
+    case "windowAction":
+      return windowAction(data);
     case "read":
       return library.read();
     case "encounterAmend": {
@@ -450,23 +453,107 @@ ipcMain.handle("folio:assist", async (event, q: Query) => {
   return sharedAssist(q);
 });
 type WindowMode = "compact" | "lesson" | "expanded";
-let windowMode:WindowMode = "compact";
-function cornerBounds(area: Electron.Rectangle, mode: WindowMode) {
-  const margin = 12;
-  const size = {compact:[328,204],lesson:[418,510],expanded:[900,680]}[mode];
-  const width = Math.min(size[0], area.width - margin * 2);
-  const height = Math.min(size[1], area.height - margin * 2);
-  return { width, height, x: area.x + area.width - width - margin, y: area.y + area.height - height - margin };
+const windowSizes = {
+  compact: { width: 376, height: 258 },
+  lesson: { width: 454, height: 554 },
+  expanded: { width: 940, height: 700 },
+};
+const expandedMinimum = { width: 680, height: 520 };
+const windowStateFile = join(app.getPath("userData"), "window-state.json");
+let windowMode: WindowMode = "compact";
+let compactPos: Point | null = null;
+let compactMoveTimer: ReturnType<typeof setTimeout> | undefined;
+let expandedRestoredBounds: Rectangle | null = null;
+
+function workAreaFor(bounds: Rectangle) {
+  return screen.getDisplayMatching(bounds).workArea;
 }
-function setWindowMode(mode:WindowMode) {
-  if (!win) return;
-  const area = screen.getDisplayMatching(win.getBounds()).workArea;
+
+function compactBounds(): Rectangle {
+  if (compactPos) {
+    const bounds = { ...compactPos, ...windowSizes.compact };
+    return clampBoundsToWorkArea(bounds, workAreaFor(bounds));
+  }
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  return anchorNearPoint({ x: area.x + area.width - 12, y: area.y + area.height - 12 }, windowSizes.compact, area);
+}
+
+function persistCompactPosition({ x, y }: Point) {
+  if (compactPos?.x === x && compactPos.y === y) return;
+  compactPos = { x, y };
+  try {
+    saveWindowState(windowStateFile, compactPos);
+  } catch (error) {
+    console.warn("Could not save the Folio window position:", error);
+  }
+}
+
+function rememberCompactPosition() {
+  clearTimeout(compactMoveTimer);
+  if (!win || windowMode !== "compact") return;
+  const bounds = win.getBounds();
+  const clamped = clampBoundsToWorkArea({ ...bounds, ...windowSizes.compact }, workAreaFor(bounds));
+  if (clamped.x !== bounds.x || clamped.y !== bounds.y ||
+      clamped.width !== bounds.width || clamped.height !== bounds.height) win.setBounds(clamped);
+  persistCompactPosition(clamped);
+}
+
+function resizeForMode(window: BrowserWindow, bounds: Rectangle, area: Rectangle, resizable: boolean) {
+  window.setResizable(true);
+  window.setMinimumSize(0, 0);
+  window.setBounds(bounds);
+  if (resizable) {
+    window.setMinimumSize(Math.min(expandedMinimum.width, area.width), Math.min(expandedMinimum.height, area.height));
+  } else window.setResizable(false);
+}
+
+function setWindowMode(mode: WindowMode) {
+  if (!win || mode === windowMode) return;
+  if (windowMode === "compact") rememberCompactPosition();
+  const compact = compactBounds();
+  const area = workAreaFor(compact);
+  const bottomRight = { x: compact.x + compact.width, y: compact.y + compact.height };
   windowMode = mode;
-  win.setResizable(true);
-  if (win.isMaximized()) win.unmaximize();
-  win.setBounds(cornerBounds(area, mode));
-  win.setResizable(mode === "expanded");
+  expandedRestoredBounds = null;
+  resizeForMode(win, mode === "compact" ? compact : anchorNearPoint(bottomRight, windowSizes[mode], area),
+    area, mode === "expanded");
   win.setAlwaysOnTop(mode !== "expanded");
+}
+
+function windowAction(action: unknown) {
+  if (!win) return;
+  switch (action) {
+    case "minimize":
+      win.minimize();
+      return;
+    case "close":
+      win.close();
+      return;
+    case "toggleMaximize": {
+      if (windowMode !== "expanded") return false;
+      const current = win.getBounds();
+      const area = workAreaFor(current);
+      const restored = expandedRestoredBounds;
+      expandedRestoredBounds = restored ? null : current;
+      resizeForMode(win, restored ? clampBoundsToWorkArea(restored, area) : area, area, !!restored);
+      return !restored;
+    }
+    default:
+      throw Error("窗口操作无效。");
+  }
+}
+
+function reclampWindows() {
+  if (!win) return;
+  if (windowMode === "compact") {
+    rememberCompactPosition();
+    return;
+  }
+  if (compactPos) persistCompactPosition(compactBounds());
+  const current = win.getBounds();
+  const area = workAreaFor(current);
+  resizeForMode(win, expandedRestoredBounds ? area : clampBoundsToWorkArea(current, area),
+    area, windowMode === "expanded" && !expandedRestoredBounds);
 }
 function removeTray() {
   tray?.destroy();
@@ -498,12 +585,19 @@ function hideToTray(window: BrowserWindow) {
   window.hide();
 }
 function open() {
+  compactPos = loadWindowState(windowStateFile);
   const window = new BrowserWindow({
-    ...cornerBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, "compact"),
+    ...compactBounds(),
     alwaysOnTop: true,
     resizable: false,
+    maximizable: false,
+    fullscreenable: false,
     show: false,
-    backgroundColor: "#f7f6f0",
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    backgroundColor: "#00000000",
+    icon: join(__dirname, "icon.png"),
     title: "拾页 · 日常英语学习",
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),
@@ -514,6 +608,11 @@ function open() {
     },
   });
   win = window;
+  window.on("moved", () => {
+    if (windowMode !== "compact") return;
+    clearTimeout(compactMoveTimer);
+    compactMoveTimer = setTimeout(rememberCompactPosition, 250);
+  });
   let closePromptOpen = false;
   window.on("close", (event) => {
     if (quitting) return;
@@ -539,7 +638,7 @@ function open() {
       closePromptOpen = false;
     });
   });
-  window.on("session-end", () => { quitting = true; });
+  window.on("session-end", () => { rememberCompactPosition(); quitting = true; });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event) => event.preventDefault());
   win.webContents.session.setPermissionRequestHandler(
@@ -563,7 +662,7 @@ else {
     startInTray = false;
     revealWindow();
   });
-  app.on("before-quit", () => { quitting = true; });
+  app.on("before-quit", () => { rememberCompactPosition(); quitting = true; });
   app.on("will-quit", () => {removeTray(); studyNotification?.close();});
   app.whenReady().then(async () => {
     if (mac) {
@@ -588,9 +687,9 @@ else {
     }
     open();
     powerMonitor.on("resume", notify);
-    const dock = () => { if (windowMode !== "expanded") setWindowMode(windowMode); };
-    screen.on("display-metrics-changed", dock);
-    screen.on("display-removed", dock);
+    screen.on("display-metrics-changed", reclampWindows);
+    screen.on("display-added", reclampWindows);
+    screen.on("display-removed", reclampWindows);
   });
   app.on("window-all-closed", () => app.quit());
 }
