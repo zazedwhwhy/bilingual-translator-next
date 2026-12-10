@@ -13,7 +13,11 @@
         --rule: #ECC6D4;
         --highlight: #FFE6A7;
         --berry: #943651;
-        --serif: "New York", Georgia, "Songti SC", "SimSun", serif;
+        --primary-fill: linear-gradient(180deg, #DC6A8E 0%, #C85278 100%);
+        --primary-hover: #C44A71;
+        --primary-edge: #A63C5F;
+        --display-zh: "SF Pro Rounded", "Hiragino Maru Gothic ProN", "PingFang SC", "YouYuan", "Microsoft YaHei UI", sans-serif;
+        --serif: "New York", Georgia, serif;
         color-scheme: light;
         accent-color: #B94B6F;
         scrollbar-color: #d698ac transparent;
@@ -23,7 +27,7 @@
       body {
         width: 358px;
         margin: 0;
-        padding: 40px 20px 16px;
+        padding: 40px 20px 24px;
         background: repeating-linear-gradient(transparent 0 23px, #bc75901d 23px 24px),
           linear-gradient(135deg, var(--paper), var(--paper-note));
         color: var(--ink);
@@ -59,7 +63,7 @@
         clip-path: polygon(2% 0, 98% 4%, 95% 25%, 100% 47%, 96% 68%, 99% 100%, 0 96%, 4% 75%, 0 54%, 4% 29%);
         pointer-events: none;
       }
-      h1 { font: 700 25px/1.2 var(--serif); margin: 0; }
+      h1 { font: 700 25px/1.2 var(--display-zh); margin: 0; }
       blockquote {
         margin: 8px 0;
         padding: 8px 0;
@@ -71,7 +75,7 @@
       :focus-visible { outline: 2px solid var(--berry); outline-offset: 2px; }
       button {
         border: 1px solid var(--rule);
-        border-radius: 4px;
+        border-radius: 8px;
         background: var(--paper);
         padding: 4px 8px;
         margin: 4px 4px 4px 0;
@@ -79,8 +83,30 @@
       }
       button:disabled { opacity: 0.55; cursor: default; }
       button:enabled:hover { background: var(--accent-soft); }
-      button.primary { background: var(--berry); color: var(--paper); border-color: transparent; }
-      button.primary:enabled:hover { background: #a24161; }
+      button.primary {
+        background: var(--primary-fill);
+        color: #fff;
+        border-color: transparent;
+        box-shadow: 0 2px 0 var(--primary-edge);
+        text-shadow: 0 1px 1px #882b4cb0;
+        font-weight: 700;
+      }
+      button.primary:enabled:hover { background: var(--primary-hover); }
+      button.primary:enabled:active { box-shadow: 0 1px 0 var(--primary-edge); }
+      .study-tools, .capture-buttons, .popup-tools {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+      }
+      :is(.study-tools, .capture-buttons, .popup-tools) > button { margin: 0; }
+      .study-tools { margin-top: 8px; }
+      .capture-buttons { margin-block: 12px 8px; }
+      .popup-tools { margin: 8px 0 12px; }
+      #study:not([hidden]) + #status + .popup-tools {
+        padding-top: 8px;
+        border-top: 1px dashed var(--rule);
+      }
       input, textarea, select {
         width: 100%;
         border: 1px solid var(--rule);
@@ -97,6 +123,9 @@
       p { margin: 8px 0; }
       #answer { white-space: pre-line; }
       #source { overflow-wrap: anywhere; }
+      @media (prefers-contrast: more) {
+        :root { --primary-fill: var(--primary-hover); }
+      }
     </style>
   </head>
   <body>
@@ -115,7 +144,7 @@
       ><small>可以在上方原句里划选，也可以直接修改。</small>
       <p id="known"></p>
       <input id="reading" maxlength="500" placeholder="它在这个新语境中的意思" aria-label="独立回想的意思" hidden />
-      <div>
+      <div class="study-tools">
         <button id="reencounter" hidden>记录重遇</button
         ><button id="independent" hidden>我看懂了 · 记下重遇</button
         ><button id="lookup">看词义</button
@@ -126,21 +155,24 @@
       <label
         >我的释义<textarea id="meaning" maxlength="12000"></textarea>
       </label>
-      <label
-        >收录为<select id="kind">
+      <label>收录为<select id="kind">
           <option>词汇</option>
           <option>表达</option>
           <option>句式</option>
-        </select></label
-      ><button class="primary" id="save">收进学习库</button
-      ><button id="save-for-later">先收藏</button
-      ><button id="defer" hidden>先存原句，稍后补释义</button>
+        </select></label>
+      <div class="capture-buttons">
+        <button class="primary" id="save">收进学习库</button>
+        <button id="save-for-later">先收藏</button>
+        <button id="defer" hidden>先存原句，稍后补释义</button>
+      </div>
       <button id="file">保存片段文件</button>
       <div id="capture-actions"></div>
     </div>
     <p id="status" role="status"></p>
-    <button id="here">在原页面打开学习卡</button>
-    <button id="shortcut">设置快捷键</button>
+    <div class="popup-tools">
+      <button id="here">在原页面打开学习卡</button>
+      <button id="shortcut">设置快捷键</button>
+    </div>
     <details id="fluentread-settings">
       <summary>FluentRead 浮窗收录</summary>
       <p>允许在普通网页的 FluentRead 划词浮窗里显示「收录到拾页」。点击收录时，词句和释义会发送到本机学习库。</p>

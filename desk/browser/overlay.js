@@ -87,12 +87,15 @@ export async function openOverlay(chosen, initialCapture) {
       --accent-soft: #FFE0EB;
       --rule: #ECC6D4;
       --berry: #943651;
-      --serif: "New York", Georgia, "Songti SC", "SimSun", serif;
+      --primary-fill: linear-gradient(180deg, #DC6A8E 0%, #C85278 100%);
+      --primary-hover: #C44A71;
+      --primary-edge: #A63C5F;
+      --serif: "New York", Georgia, serif;
       width: min(350px, 92vw);
       max-height: min(440px, 76vh);
       overflow: auto;
       padding: 0 16px 12px;
-      border-radius: 4px 4px 8px 5px;
+      border-radius: 8px 8px 10px 10px;
       color: var(--ink);
       background: repeating-linear-gradient(transparent 0 23px, #bc759019 23px 24px),
         linear-gradient(135deg, var(--paper), #FFE9F0);
@@ -109,7 +112,7 @@ export async function openOverlay(chosen, initialCapture) {
       align-items: center;
       gap: 8px;
       margin: 0 -16px 8px;
-      padding: 16px 12px 4px 16px;
+      padding: 22px 12px 4px 16px;
       border-bottom: 1px dashed #b97c90;
       background: #f8d6e2;
       font-weight: 700;
@@ -117,22 +120,41 @@ export async function openOverlay(chosen, initialCapture) {
     header::before {
       content: "";
       position: absolute;
-      inset: 5px auto auto 50%;
-      width: 80px;
-      height: 8px;
+      inset: 6px auto auto 50%;
+      width: 100px;
+      height: 12px;
       transform: translateX(-50%);
-      background: radial-gradient(circle, #fff4f8 2.5px, #b9758f 3px, transparent 3.5px)
-        left center / 16px 8px repeat-x;
+      background: radial-gradient(circle at 10px 6px, #fff5f8 4px, #c689a0 4.5px, transparent 5px)
+        left center / 20px 12px repeat-x;
+      pointer-events: none;
+    }
+    header::after {
+      content: "";
+      position: absolute;
+      inset: 6px auto auto 14px;
+      width: 56px;
+      height: 15px;
+      transform: rotate(-8deg);
+      background: repeating-linear-gradient(100deg, transparent 0 5px, #fff3e980 5px 6px), #efaaaed9;
+      clip-path: polygon(2% 0, 98% 4%, 95% 25%, 100% 47%, 96% 68%, 99% 100%, 0 96%, 4% 75%, 0 54%, 4% 29%);
       pointer-events: none;
     }
     p { margin: 8px 0; overflow-wrap: anywhere; }
     button, textarea, input { font: inherit; color: inherit; }
     button, textarea, input { border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); }
-    button { cursor: pointer; padding: 4px 8px; margin: 2px 4px 2px 0; }
+    button { border-radius: 8px; cursor: pointer; padding: 4px 8px; margin: 2px 4px 2px 0; }
     button:enabled:hover { background: var(--accent-soft); }
     button:disabled { opacity: .55; cursor: default; }
-    button.primary { background: var(--berry); color: var(--paper); border-color: transparent; }
-    button.primary:enabled:hover { background: #a24161; }
+    button.primary {
+      background: var(--primary-fill);
+      color: #fff;
+      border-color: transparent;
+      box-shadow: 0 2px 0 var(--primary-edge);
+      text-shadow: 0 1px 1px #882b4cb0;
+      font-weight: 700;
+    }
+    button.primary:enabled:hover { background: var(--primary-hover); }
+    button.primary:enabled:active { box-shadow: 0 1px 0 var(--primary-edge); }
     :focus-visible { outline: 2px solid var(--berry); outline-offset: 2px; }
     textarea, input { width: 100%; padding: 4px 8px; }
     textarea { height: 56px; }
@@ -143,6 +165,9 @@ export async function openOverlay(chosen, initialCapture) {
     .flag { color: var(--berry); }
     details { margin: 4px 0; }
     summary { cursor: pointer; }
+    @media (prefers-contrast: more) {
+      .card { --primary-fill: var(--primary-hover); }
+    }
   `;
   root.append(css);
   const make = (tag, text = "") => {

@@ -115,8 +115,9 @@ export function watchFluentRead() {
     button.textContent = "收录到拾页";
     button.style.cssText = `
       cursor:pointer; white-space:nowrap; font:600 12px/1.5 ${pinkUiFont};
-      color:#4C2B37; background:#FFE0EB; border:1px solid #d69ab0; border-radius:4px;
-      padding:4px 8px; box-shadow:0 1px 2px #4c2b371c;
+      color:#4C2B37; background:linear-gradient(180deg,#fff0f5,#ffd8e6);
+      border:1px solid #df93ad; border-radius:999px;
+      padding:4px 8px; box-shadow:0 1px 0 #c8527844;
     `;
     status.setAttribute("role", "status");
     status.style.cssText = `display:block;margin:0 8px;font:12px/1.5 ${pinkUiFont};color:inherit`;

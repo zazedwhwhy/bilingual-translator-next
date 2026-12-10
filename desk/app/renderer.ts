@@ -78,9 +78,11 @@ function actions(...nodes: HTMLElement[]) {
   a.append(...nodes);
   return a;
 }
-function modalStart(title: string) {
+function modalStart(title: string, language?: "en") {
   delete body.dataset.study;
-  body.replaceChildren(el("h2", "", title));
+  const heading = el("h2", "", title);
+  if (language) heading.lang = language;
+  body.replaceChildren(heading);
   if (!modal.open) modal.showModal();
 }
 function fileInput(accept: string, chosen: (file: File) => Promise<void>) {
@@ -1877,7 +1879,7 @@ function growth() {
   view.append(action("查看今日安排",()=>go("read")));
 }
 function memoryTools(c: Card, selected: "sentence" | "parts" | "scene" = "sentence") {
-  modalStart(c.text);
+  modalStart(c.text, "en");
   const memo = { ...c.memo };
   const tabs = el("div", "controls"), content = el("div");
   const original = c.encounters?.at(-1)?.context || c.context;
@@ -2369,7 +2371,7 @@ function drawLibraryRows(list: HTMLElement) {
     const chineseSearch = /\p{Script=Han}/u.test(term) && !c.pendingMeaning;
     const row = chineseSearch ? el("details") : outer;
     if (chineseSearch) {
-      outer.append(el("h2","",c.translation));
+      outer.append(el("h2","translation-heading",c.translation));
       if (c.articleTitle) outer.append(el("p","small",c.articleTitle));
       if (c.url) outer.append(sourceButton(c.url));
       row.append(el("summary","","回想后查看英文与原句"));
