@@ -47,7 +47,7 @@ export function sketchPad(saved: string) {
     ctx.clearRect(0, 0, 320, 120);
     ctx.lineWidth = 2;
     ctx.lineCap = "round";
-    ctx.strokeStyle = getComputedStyle(canvas).color;
+    ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--ink").trim();
     for (const stroke of strokes) {
       ctx.beginPath();
       for (const [i, p] of stroke.entries()) {

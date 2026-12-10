@@ -144,7 +144,11 @@ main { min-width: 0; overflow: auto; }
   user-select: none;
 }
 .bar strong {
-  flex: 0 0 auto;
+  flex: 1;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
   padding: 8px 4px;
   -webkit-app-region: no-drag;
 }
@@ -168,9 +172,7 @@ main { min-width: 0; overflow: auto; }
 }
 .is-maximized .bar { -webkit-app-region: no-drag; }
 .platform-mac .bar { padding-inline: 12px 24px; }
-.platform-mac .bar .window-controls { gap: 4px; }
-.platform-mac .bar .dismiss { order: -1; }
-.platform-win .bar .window-controls { order: 3; }
+.platform-win .bar .window-controls { gap: 0; }
 .window-controls {
   display: flex;
   align-items: center;
@@ -531,7 +533,9 @@ dialog h2 {
   }
   .brand {
     padding-left: 4px;
+    gap: 4px;
   }
+  .brand small { font-size: 12px; }
   .reader {
     padding: 16px;
   }
@@ -746,6 +750,7 @@ body.compact {
 
 .lesson-panel { background: var(--paper); border: 1px solid var(--rule); border-top: 3px solid var(--accent); padding: 22px 26px; }
 .lesson-panel h2 { font-size: 26px; margin: 10px 0; }
+.lesson-panel > .actions + button { margin-top: 8px; }
 .lesson-panel progress {
   display: block;
   width: 100%;

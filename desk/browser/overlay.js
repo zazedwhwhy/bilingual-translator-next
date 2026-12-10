@@ -103,15 +103,27 @@ export async function openOverlay(chosen, initialCapture) {
     }
     ::selection { background: #FFE6A7; color: var(--ink); }
     header {
+      position: relative;
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 8px;
       margin: 0 -16px 8px;
-      padding: 6px 12px 6px 16px;
+      padding: 16px 12px 4px 16px;
       border-bottom: 1px dashed #b97c90;
       background: #f8d6e2;
       font-weight: 700;
+    }
+    header::before {
+      content: "";
+      position: absolute;
+      inset: 5px auto auto 50%;
+      width: 80px;
+      height: 8px;
+      transform: translateX(-50%);
+      background: radial-gradient(circle, #fff4f8 2.5px, #b9758f 3px, transparent 3.5px)
+        left center / 16px 8px repeat-x;
+      pointer-events: none;
     }
     p { margin: 8px 0; overflow-wrap: anywhere; }
     button, textarea, input { font: inherit; color: inherit; }

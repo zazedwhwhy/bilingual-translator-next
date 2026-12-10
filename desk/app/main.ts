@@ -228,6 +228,12 @@ ipcMain.handle("folio:study", async (event, cmd: string, data: any) => {
       return;
     case "windowAction":
       return windowAction(data);
+    case "moveExpandedWindow":
+      if (windowMode === "expanded" && !expandedRestoredBounds &&
+          Number.isSafeInteger(data?.x) && Number.isSafeInteger(data?.y)) {
+        win?.setPosition(data.x, data.y);
+      }
+      return;
     case "read":
       return library.read();
     case "encounterAmend": {
@@ -462,6 +468,7 @@ const expandedMinimum = { width: 680, height: 520 };
 const windowStateFile = join(app.getPath("userData"), "window-state.json");
 let windowMode: WindowMode = "compact";
 let compactPos: Point | null = null;
+let savedCompactPos: Point | null = null;
 let compactMoveTimer: ReturnType<typeof setTimeout> | undefined;
 let expandedRestoredBounds: Rectangle | null = null;
 
@@ -479,10 +486,11 @@ function compactBounds(): Rectangle {
 }
 
 function persistCompactPosition({ x, y }: Point) {
-  if (compactPos?.x === x && compactPos.y === y) return;
   compactPos = { x, y };
+  if (savedCompactPos?.x === x && savedCompactPos.y === y) return;
   try {
     saveWindowState(windowStateFile, compactPos);
+    savedCompactPos = compactPos;
   } catch (error) {
     console.warn("Could not save the Folio window position:", error);
   }
@@ -585,7 +593,7 @@ function hideToTray(window: BrowserWindow) {
   window.hide();
 }
 function open() {
-  compactPos = loadWindowState(windowStateFile);
+  savedCompactPos = compactPos = loadWindowState(windowStateFile);
   const window = new BrowserWindow({
     ...compactBounds(),
     alwaysOnTop: true,

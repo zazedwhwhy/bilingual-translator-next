@@ -75,6 +75,7 @@ async function launch(t, args = [], {platform = "win32", login = false} = {}) {
     async loadFile() { this.emit("ready-to-show"); }
     getBounds() { return {...this.bounds}; }
     setBounds(bounds) { this.bounds = {...bounds}; }
+    setPosition(x, y) { this.bounds = {...this.bounds, x, y}; }
     setResizable(resizable) { this.resizable = resizable; }
     setMinimumSize(width, height) { this.minSize = [width, height]; }
     setAlwaysOnTop(onTop) { this.onTop = onTop; }
@@ -186,9 +187,12 @@ test("the transparent window returns to its dragged spot after a lesson and manu
   await study("windowMode", "expanded");
   assert.equal(window.resizable, true);
   assert.deepEqual(window.minSize, [680, 520]);
-  const expanded = window.getBounds();
-  assert.deepEqual(expanded, {x: 0, y: 0, width: 940, height: 700});
+  assert.deepEqual(window.getBounds(), {x: 0, y: 0, width: 940, height: 700});
+  await study("moveExpandedWindow", { x: 120, y: 68 });
+  const expanded = { x: 120, y: 68, width: 940, height: 700 };
+  assert.deepEqual(window.getBounds(), expanded);
   assert.equal(await study("windowAction", "toggleMaximize"), true);
+  await study("moveExpandedWindow", { x: 44, y: 40 });
   assert.deepEqual(window.getBounds(), {x: 0, y: 0, width: 1200, height: 800});
   assert.equal(await study("windowAction", "toggleMaximize"), false);
   assert.deepEqual(window.getBounds(), expanded);
@@ -199,6 +203,18 @@ test("the transparent window returns to its dragged spot after a lesson and manu
   assert.deepEqual(window.getBounds(), dropped);
   changeWorkArea({x: 0, y: 24, width: 600, height: 500});
   assert.deepEqual(window.getBounds(), {x: 224, y: 266, width: 376, height: 258});
+});
+
+test("a blocked position save is retried before switching away from the compact note", async t => {
+  const {window, study, folder} = await launch(t);
+  const file = join(folder, "window-state.json");
+  await mkdir(file);
+  window.setBounds({x: 180, y: 252, width: 376, height: 258});
+  window.emit("moved");
+  await delay(280);
+  await rm(file, {recursive: true});
+  await study("windowMode", "lesson");
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")), {compactPos: {x: 180, y: 252}});
 });
 
 test("the startup setting registers this executable and can remove its own entry", async t => {

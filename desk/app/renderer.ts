@@ -1449,7 +1449,7 @@ function preferences() {
   time.disabled = !enabled.checked;
   enabled.onchange = () => {time.disabled = !enabled.checked;};
   const toggle = el("label","variant-check");
-  toggle.append(enabled,document.createTextNode("有待学内容时，在右下角提醒我"));
+  toggle.append(enabled,document.createTextNode("有待学内容时提醒我"));
   const reminderInfo = el("p","small","保持拾页运行。到点提醒一次，可以推迟半小时或将今天静音。");
   const saveTime = action("保存提醒",async () => {
     if (enabled.checked && !time.value) throw Error("请选择提醒时间。");
@@ -2498,6 +2498,44 @@ async function runWindowAction(command: string) {
   if (command === "toggleMaximize") setMaximizeLabel(maximized === true);
 }
 
+function bindWindowBar() {
+  const bar = byId("window-bar");
+  const title = byId("section-title");
+  const controls = bar.querySelector(".window-controls");
+  if (controls) {
+    if (window.folio.mac) {
+      const close = controls.querySelector(".dismiss");
+      if (close) controls.prepend(close);
+    } else bar.append(controls);
+  }
+  let drag: { pointer: number; x: number; y: number; left: number; top: number } | null = null;
+  let dragged = false;
+  // Native drag regions do not dispatch double-click events. The title area
+  // handles both gestures, with the surrounding strip still using native drag.
+  title.addEventListener("pointerdown", event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    dragged = false;
+    if (document.body.classList.contains("is-maximized")) return;
+    drag = { pointer: event.pointerId, x: event.screenX, y: event.screenY,
+      left: window.screenX, top: window.screenY };
+    title.setPointerCapture(event.pointerId);
+  });
+  title.addEventListener("pointermove", event => {
+    if (!drag || event.pointerId !== drag.pointer) return;
+    const dx = event.screenX - drag.x, dy = event.screenY - drag.y;
+    if (!dragged && Math.hypot(dx, dy) < 4) return;
+    dragged = true;
+    void service("moveExpandedWindow", {
+      x: Math.round(drag.left + dx), y: Math.round(drag.top + dy),
+    }).catch(displayError);
+  });
+  title.addEventListener("lostpointercapture", () => { drag = null; });
+  bar.addEventListener("dblclick", event => {
+    if (!dragged && !(event.target as HTMLElement).closest("button"))
+      runWindowAction("toggleMaximize").catch(displayError);
+  });
+}
+
 async function init() {
   document.body.classList.add(window.folio.mac ? "platform-mac" : "platform-win");
   window.speechSynthesis?.getVoices();
@@ -2528,10 +2566,7 @@ async function init() {
   for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-window-action]")) {
     button.addEventListener("click", () => runWindowAction(button.dataset.windowAction!).catch(displayError));
   }
-  byId("window-bar").addEventListener("dblclick", event => {
-    if (!(event.target as HTMLElement).closest("button"))
-      runWindowAction("toggleMaximize").catch(displayError);
-  });
+  bindWindowBar();
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-page]"))
     b.onclick = () => go(b.dataset.page as Page);
   byId("import").onclick = manual;

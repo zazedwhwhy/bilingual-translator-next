@@ -48,6 +48,17 @@
         border-bottom: 1px dashed #b97c90;
         pointer-events: none;
       }
+      body::after {
+        content: "";
+        position: absolute;
+        inset: 6px auto auto 16px;
+        width: 60px;
+        height: 17px;
+        transform: rotate(-8deg);
+        background: repeating-linear-gradient(100deg, transparent 0 5px, #fff3e980 5px 6px), #efaaaecf;
+        clip-path: polygon(2% 0, 98% 4%, 95% 25%, 100% 47%, 96% 68%, 99% 100%, 0 96%, 4% 75%, 0 54%, 4% 29%);
+        pointer-events: none;
+      }
       h1 { font: 700 25px/1.2 var(--serif); margin: 0; }
       blockquote {
         margin: 8px 0;
