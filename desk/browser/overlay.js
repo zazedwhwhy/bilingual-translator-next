@@ -90,6 +90,7 @@ export async function openOverlay(chosen, initialCapture) {
       --primary-fill: linear-gradient(180deg, #DC6A8E 0%, #C85278 100%);
       --primary-hover: #C44A71;
       --primary-edge: #A63C5F;
+      --display-zh: "SF Pro Rounded", "Hiragino Maru Gothic ProN", "PingFang SC", "YouYuan", "Microsoft YaHei UI", sans-serif;
       --serif: "New York", Georgia, serif;
       width: min(350px, 92vw);
       max-height: min(440px, 76vh);
@@ -115,6 +116,7 @@ export async function openOverlay(chosen, initialCapture) {
       padding: 22px 12px 4px 16px;
       border-bottom: 1px dashed #b97c90;
       background: #f8d6e2;
+      font-family: var(--display-zh);
       font-weight: 700;
     }
     header::before {

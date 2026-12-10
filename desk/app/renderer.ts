@@ -441,9 +441,11 @@ function home() {
   }
 }
 const outcomeNames = {independent:"独立完成", hint:"借助提示", forgot:"需要再学"};
+let displayedStudyDays: ReadonlySet<string> | undefined;
 function weeklyPanel() {
   const week = weekProgress(cards,weeklyTarget);
   const evidence = learningWeek(cards);
+  const todayDate = localDate();
   week.count = evidence.days.size;
   for (const d of week.days) d.studied = evidence.days.has(d.date);
   const panel = el("section","week-panel");
@@ -453,7 +455,10 @@ function weeklyPanel() {
   week.days.forEach((d,i) => {
     const tile = el("span",d.studied ? "done" : "","一二三四五六日"[i]);
     tile.setAttribute("aria-label",d.date + (d.studied ? " 已练" : " 尚无练习记录"));
-    if (d.date === localDate()) tile.setAttribute("aria-current","date");
+    if (d.date === todayDate) {
+      tile.setAttribute("aria-current","date");
+      if (d.studied && displayedStudyDays && !displayedStudyDays.has(d.date)) tile.classList.add("new-stamp");
+    }
     if (d.studied) {
       const stamp = el("span", "day-stamp", "❀");
       stamp.setAttribute("aria-hidden", "true");
@@ -461,6 +466,7 @@ function weeklyPanel() {
     }
     strip.append(tile);
   });
+  displayedStudyDays = evidence.days;
   panel.append(strip);
   for (const [label,entries] of [["至少一天后想起 · 本周首次",evidence.first],["本周仍记得",evidence.retained],
       ["在另一篇真实原文里读懂",evidence.transfers]] as const) {
@@ -572,7 +578,7 @@ function pronunciation(container:HTMLElement, word:string) {
 
 function wordNotes(c:Card) {
   const focus = focusOf(c), box = el("section","word-notes");
-  box.append(el("h3","",c.text),el("p","trans",focus.translation),markedSentence(focus.context,c.text));
+  box.append(el("h3","english-heading",c.text),el("p","trans",focus.translation),markedSentence(focus.context,c.text));
   pronunciation(box,c.text);
   if (focus.url) box.append(sourceButton(focus.url));
   const parts = c.memo?.parts || wordParts(c.text);
@@ -1060,7 +1066,7 @@ function guidedLesson(c: Card, options: LessonOptions = {}) {
       if (retryAt !== undefined) { correctionSummary(result.corrected); return; }
       if (!today().queue.length) { dailySummary(); return; }
       modalStart("这一条学完了");
-      body.append(el("h3", "", c.text), el("p", "", outcomeNames[outcome] + " · 下次" + stageNames[result.stage as Stage]),
+      body.append(el("h3", "english-heading", c.text), el("p", "", outcomeNames[outcome] + " · 下次" + stageNames[result.stage as Stage]),
         el("p", "small", "安排在 " + new Date(result.due).toLocaleString("zh-CN", {month:"long",day:"numeric",hour:"2-digit",minute:"2-digit"})));
       if (task) body.append(el("p", "quote", "出题所据原文　" + task.evidence));
       const next = today().queue[0];
@@ -1103,7 +1109,7 @@ function guidedLesson(c: Card, options: LessonOptions = {}) {
     if (draft.phase === "stuck") {
       if (word) slate.append(wordNotes(c));
       else {
-        slate.append(el("h3", "", c.text), el("p", "quote", focus.context), el("p", "trans", focus.translation));
+        slate.append(el("h3", "english-heading", c.text), el("p", "quote", focus.context), el("p", "trans", focus.translation));
         const clue = c.memo?.parts || wordParts(c.text) || c.memo?.scene;
         if (clue) slate.append(el("p", "small", clue));
         if (c.memo?.sentence) slate.append(el("p", "trans", "我的例句　" + c.memo.sentence));
@@ -1199,7 +1205,7 @@ function guidedLesson(c: Card, options: LessonOptions = {}) {
         await save(submissionOutcome(draft));
       }, "核对英文");
     } else {
-      slate.append(el("h3", "", c.text),
+      slate.append(el("h3", "english-heading", c.text),
         inputLabel(task ? "用这个表达写下我的英文" : "想起今天的一件事，用这个表达写一句英文", answer));
       showAid();
       if (draft.phase === "revealed") {
@@ -1785,7 +1791,7 @@ async function aiExample(card:Card) {
 }
 function compareContexts(c: Card) {
   modalStart("换个语境读一读");
-  body.append(el("h3", "", c.text), el("p", "small", "读两处原文，想想这个表达在这里是否还是同一个意思。"));
+  body.append(el("h3", "english-heading", c.text), el("p", "small", "读两处原文，想想这个表达在这里是否还是同一个意思。"));
   body.append(action("换一句 · AI 新句",() => aiExample(c),"minor"));
   const seen = new Set<string>();
   for (const entry of [c, ...(c.encounters || [])]) {
@@ -2110,7 +2116,7 @@ function meaningEditor(card: Card) {
       }
     });
   }
-  body.append(el("h3", "", card.text), original, inputLabel("这处用法的释义", meaning), retainLabel,resetLabel,
+  body.append(el("h3", "english-heading", card.text), original, inputLabel("这处用法的释义", meaning), retainLabel,resetLabel,
     actions(candidateButton("AI 补释义", () => window.folio.assist({kind:"expression",text:card.text,context:card.context})),
       candidateButton("翻译 API 补释义", () => service("translateMeaning",card.text)),
       action("确认并保存释义", () => submit(), "solid")), candidateStatus, choices);

@@ -26,7 +26,8 @@
   color-scheme: light;
   color: var(--ink);
   font: 15px/1.55 var(--ui);
-  background: transparent;
+  /* Keep the journal fill on the rounded body instead of the viewport canvas. */
+  background: linear-gradient(transparent, transparent);
   accent-color: var(--accent-hover);
   scrollbar-color: #d698ac transparent;
 }
@@ -42,6 +43,7 @@ body {
 body:not(.compact):not(.is-maximized) {
   border: 1px solid #E3B4C6;
   border-radius: 14px;
+  clip-path: inset(0 round 14px);
   overflow: hidden;
 }
 body.is-maximized { border: 0; border-radius: 0; }
@@ -487,6 +489,7 @@ dialog h2 {
   overflow-wrap: anywhere;
 }
 dialog h2:lang(en) { font-family: var(--serif); }
+dialog h3.english-heading { font-family: var(--serif); }
 #dialog-body {
   min-height: 0;
   overflow: auto;
@@ -675,13 +678,18 @@ body.compact {
   position: relative;
   flex: 1;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 24px 20px;
+  min-height: 0;
   clip-path: shape(from 0 0, line to 100% 0,
     line to 100% calc(100% - 30px),
     curve to calc(100% - 34px) 100% with calc(100% - 2px) calc(100% - 12px) / calc(100% - 19px) 100%,
     line to 0 100%, close);
+}
+.mini-scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 24px 20px;
   overflow: auto;
 }
 .mini-content::after {
@@ -785,6 +793,7 @@ body.compact {
 .lesson-panel { padding: 24px 28px; }
 .lesson-panel h2 { font: 700 26px/1.35 var(--display-zh); margin: 12px 0; }
 .lesson-panel > button { margin: 12px 8px 0 0; vertical-align: middle; }
+.lesson-panel > .actions + .actions { margin-top: 12px; }
 .lesson-panel progress {
   display: block;
   width: 100%;
@@ -807,9 +816,9 @@ body.compact {
   #mini:hover::before { box-shadow: 2px 7px 11px #50233370, -5px 5px 9px #50233338; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .week-days .done { transition: transform 180ms var(--ease-out), opacity 180ms var(--ease-out); }
+  .week-days .new-stamp { transition: transform 180ms var(--ease-out), opacity 180ms var(--ease-out); }
   @starting-style {
-    .week-days .done { transform: rotate(-6deg) scale(.92); opacity: .72; }
+    .week-days .new-stamp { transform: rotate(-6deg) scale(.92); opacity: .72; }
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -818,6 +827,8 @@ body.compact {
 }
 @media (prefers-contrast: more) {
   :root { --primary-fill: var(--primary-hover); }
+  input:not([type="checkbox"], [type="radio"]):focus-visible,
+  textarea:focus-visible { outline: 2px solid var(--berry); }
 }
 @media (forced-colors: active) {
   input:not([type="checkbox"], [type="radio"]):focus-visible,
