@@ -380,7 +380,7 @@ export function expressionComparison(hooks:Hooks) {
 
 export function expressionReport(cards:Card[], comparisons:ExpressionComparison[], start:number, end:number, hooks:Hooks) {
   const {el,source} = hooks;
-  const panel = el("section","lesson-panel");
+  const panel = el("section","notebook-section");
   const written = cards.flatMap(card=>(card.expression?.attempts ?? []).filter(entry=>entry.attemptedAt >= start &&
     entry.attemptedAt <= end).map(entry=>({card,entry}))).sort((a,b)=>b.entry.attemptedAt-a.entry.attemptedAt);
   const used = cards.flatMap(card=>(card.expression?.uses ?? []).filter(entry=>entry.at >= start && entry.at <= end)

@@ -87,9 +87,9 @@ export async function openOverlay(chosen, initialCapture) {
       --accent-soft: #FFE0EB;
       --rule: #ECC6D4;
       --berry: #943651;
-      --primary-fill: linear-gradient(180deg, #DC6A8E 0%, #C85278 100%);
-      --primary-hover: #C44A71;
-      --primary-edge: #A63C5F;
+      --primary-fill: #D1587E;
+      --primary-hover: #BE496E;
+      --primary-edge: #9E3858;
       --display-zh: "SF Pro Rounded", "Hiragino Maru Gothic ProN", "PingFang SC", "YouYuan", "Microsoft YaHei UI", sans-serif;
       --serif: "New York", Georgia, serif;
       width: min(350px, 92vw);
@@ -144,7 +144,7 @@ export async function openOverlay(chosen, initialCapture) {
     p { margin: 8px 0; overflow-wrap: anywhere; }
     button, textarea, input { font: inherit; color: inherit; }
     button, textarea, input { border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); }
-    button { border-radius: 8px; cursor: pointer; padding: 4px 8px; margin: 2px 4px 2px 0; }
+    button { border-radius: 6px; cursor: pointer; padding: 4px 8px; margin: 2px 4px 2px 0; }
     button:enabled:hover { background: var(--accent-soft); }
     button:disabled { opacity: .55; cursor: default; }
     button.primary {
@@ -152,7 +152,6 @@ export async function openOverlay(chosen, initialCapture) {
       color: #fff;
       border-color: transparent;
       box-shadow: 0 2px 0 var(--primary-edge);
-      text-shadow: 0 1px 1px #882b4cb0;
       font-weight: 700;
     }
     button.primary:enabled:hover { background: var(--primary-hover); }

@@ -109,15 +109,24 @@ export function watchFluentRead() {
     const status = document.createElement("span");
     const controls = document.createElement("div");
     const alternatives = document.createElement("div");
+    const stampStates = document.createElement("style");
+    stampStates.textContent = `
+      [data-folio-save]:enabled:hover { --folio-stamp-fill: #BE496E; }
+      [data-folio-save]:enabled:active { --folio-stamp-depth: 1px; }
+      @media (prefers-contrast: more) { [data-folio-save] { --folio-stamp-fill: #BE496E; } }
+    `;
     let selected;
     button.type = "button";
     button.setAttribute("data-folio-save", "");
     button.textContent = "收录到拾页";
-    button.style.cssText = `
+    const paperButton = `
       cursor:pointer; white-space:nowrap; font:600 12px/1.5 ${pinkUiFont};
-      color:#4C2B37; background:linear-gradient(180deg,#fff0f5,#ffd8e6);
-      border:1px solid #df93ad; border-radius:999px;
-      padding:4px 8px; box-shadow:0 1px 0 #c8527844;
+      border-radius:6px; padding:4px 8px; text-shadow:none;
+    `;
+    const paperTag = paperButton + "color:#4C2B37; background:#FFF9FB; border:1px solid #DFB0C1; box-shadow:0 1.5px 0 #E6BCCB;";
+    button.style.cssText = paperButton + `
+      color:#fff; background:var(--folio-stamp-fill,#D1587E); border:1px solid transparent;
+      box-shadow:0 var(--folio-stamp-depth,2px) 0 #9E3858;
     `;
     status.setAttribute("role", "status");
     status.style.cssText = `display:block;margin:0 8px;font:12px/1.5 ${pinkUiFont};color:inherit`;
@@ -127,7 +136,7 @@ export function watchFluentRead() {
     alternatives.dataset.folioSaveAlternatives = "";
     alternatives.style.cssText = controls.style.cssText;
     toolbar.insertBefore(button, toolbar.querySelector(".fr-close-btn"));
-    toolbar.parentElement.after(status, controls, alternatives);
+    toolbar.parentElement.after(status, controls, alternatives, stampStates);
     const message = (text) => { status.textContent = text; };
     function stillShowing(clip) {
       const original = originalText(card).toLowerCase().replaceAll("’", "'");
@@ -139,7 +148,7 @@ export function watchFluentRead() {
       const item = document.createElement("button");
       item.type = "button";
       item.textContent = label;
-      item.style.cssText = button.style.cssText;
+      item.style.cssText = paperTag;
       const clip = selected?.clip;
       item.addEventListener("pointerdown", (event) => event.preventDefault());
       item.addEventListener("click", async (event) => {
@@ -199,7 +208,7 @@ export function watchFluentRead() {
       const item = document.createElement("button");
       item.type = "button";
       item.textContent = label;
-      item.style.cssText = button.style.cssText;
+      item.style.cssText = paperTag;
       bind(item,run);
       return item;
     }

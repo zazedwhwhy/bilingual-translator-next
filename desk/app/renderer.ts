@@ -1825,7 +1825,7 @@ function growth() {
   const cutoff = new Date(); cutoff.setHours(0,0,0,0); cutoff.setDate(cutoff.getDate()-6);
   const attempts = cards.flatMap(c=>c.replays || []).filter(e=>e.at >= +cutoff && e.at <= Date.now());
   if (attempts.length) {
-    const report=el("section","lesson-panel");
+    const report=el("section","notebook-section");
     report.append(el("h2","section-heading","近七天回到原素材"));
     for (const mode of Object.keys(modeNames) as ReplayMode[]) {
       const rows=attempts.filter(e=>e.mode===mode);
@@ -1837,7 +1837,7 @@ function growth() {
   const now = Date.now();
   const rows = cards.flatMap(card => (card.course?.history ?? []).map(entry => ({card,entry})))
     .filter(({entry}) => entry.at >= +start && entry.at <= now).sort((a,b) => b.entry.at-a.entry.at);
-  const practice = el("section","lesson-panel");
+  const practice = el("section","notebook-section");
   practice.append(el("h2","section-heading","最近七天练习"));
   const groups = [
     {label:"选义", selected:rows.filter(({entry}) => entry.meaning?.mode === "choice"), meaning:true},
@@ -2275,30 +2275,32 @@ async function importBackup(backup: unknown, choices?: Record<string,string>, co
 
 function libraryView() {
   const heading = el("div", "heading");
-  heading.append(
-    el("h1", "", "表达库"),
-    actions(
-      action("导入学习库", () =>
-        fileInput(".json", async (file) => {
-          await importBackup(JSON.parse(await readFile(file)));
-        }),
-      ),
-      action("导出学习库", async () => {
-        const data = await service("read");
-        const href = URL.createObjectURL(
-          new Blob([JSON.stringify(data, null, 2)], {
-            type: "application/json",
-          }),
-        );
-        const a = el("a");
-        a.href = href;
-        a.download = "拾页学习库.json";
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(href), 30000);
-      }),
-    ),
+  const transfer = actions(
+    action("导入学习库", () =>
+      fileInput(".json", async file => {
+        await importBackup(JSON.parse(await readFile(file)));
+      }), "paper-tag"),
+    action("导出学习库", async () => {
+      const data = await service("read");
+      const href = URL.createObjectURL(
+        new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+      );
+      const a = el("a");
+      a.href = href;
+      a.download = "拾页学习库.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(href), 30000);
+    }, "paper-tag"),
   );
-  view.append(heading, actions(action("词汇卡",()=>go("words")), action("句式卡",()=>go("patterns")),action("自由加练",()=>go("daily"))));
+  transfer.classList.add("library-transfer");
+  heading.append(el("h1", "", "表达库"), transfer);
+  const studyViews = actions(
+    action("词汇卡", () => go("words"), "paper-tab"),
+    action("句式卡", () => go("patterns"), "paper-tab"),
+    action("自由加练", () => go("daily"), "paper-tab"),
+  );
+  studyViews.classList.add("library-views");
+  view.append(heading, studyViews);
   if (legacyRecords.length) view.append(preservedLibrary());
   if (!cards.length) {
     view.append(
