@@ -26,3 +26,14 @@ test("cancelling a running lookup leaves the item pending and does not start the
   assert.deepEqual(calls, ["one"]);
   assert.deepEqual(result, {total:2, processed:0, filled:0, remaining:2, cancelled:true});
 });
+
+test("an unmatched offline meaning permits a more contextual provider to resolve the pending item", async () => {
+  const attempted = [];
+  const result = await fillPendingMeanings(["bank"], {
+    offline:async () => "银行",
+    contextual:async () => "河岸",
+    save:async (_, meaning) => { attempted.push(meaning); return meaning === "河岸"; },
+  }, new AbortController().signal);
+  assert.deepEqual(attempted,["银行","河岸"]);
+  assert.equal(result.filled,1);
+});

@@ -7,10 +7,14 @@ export class DesktopUnavailable extends Error {}
 
 export async function localRequest(route, payload, token) {
   if (!token) throw Error("请打开拾页桌面端，在浏览器扩展中完成配对。");
+  const [allowed, settings] = await Promise.all([
+    chrome.permissions.contains(fluentReadPermission),
+    chrome.storage.local.get(["folioFluentReadPreference","folioFluentReadEnabled"]),
+  ]);
   const assistant = {
     version: chrome.runtime.getManifest().version,
     protocol,
-    fluentReadEnabled: await chrome.permissions.contains(fluentReadPermission),
+    fluentReadEnabled: allowed && !!(settings.folioFluentReadPreference ?? settings.folioFluentReadEnabled),
   };
   const path = route === "save" ? "capture" : route;
   let response;
@@ -36,7 +40,8 @@ export async function localRequest(route, payload, token) {
   }
   const data = await response.json();
   if (!response.ok) {
-    if ((route === "save" || route.startsWith("reencounter")) && (response.status === 404 || data.error === "未知学习操作。"))
+    if ((route === "save" || route.startsWith("capture-") || route.startsWith("reencounter")) &&
+        (response.status === 404 || data.error === "未知学习操作。"))
       throw Error(updateDesktop);
     throw Error(data.error || "学习操作失败。");
   }

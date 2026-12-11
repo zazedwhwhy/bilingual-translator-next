@@ -62,10 +62,11 @@ export function meaningTools(area, hit, button, choose) {
 
 export function readAloud(text) {
   if (!globalThis.speechSynthesis || !globalThis.SpeechSynthesisUtterance) throw Error("这个浏览器没有提供语音。");
-  const speech = new SpeechSynthesisUtterance(text);
-  speech.lang = "en-US";
   const voice = speechSynthesis.getVoices().find(voice => voice.localService && /^en(?:-|$)/i.test(voice.lang));
-  if (voice) speech.voice = voice;
+  if (!voice) throw Error("未找到本机英语语音。");
+  const speech = new SpeechSynthesisUtterance(text);
+  speech.voice = voice;
+  speech.lang = voice.lang;
   speechSynthesis.cancel();
   speechSynthesis.speak(speech);
 }

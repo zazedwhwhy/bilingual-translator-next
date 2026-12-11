@@ -131,7 +131,7 @@ async function launch(t, args = [], {platform = "win32", login = false} = {}) {
   runInNewContext(main, {
     __dirname: dirname(filename),
     require: (id) => id === "electron" ? electron : require(id),
-    process:{platform,argv:[execPath,...args],execPath,env:{}}, Buffer, setTimeout, clearTimeout,
+    process:{platform,argv:[execPath,...args],execPath,env:{}}, Buffer, URL, URLSearchParams, crypto, setTimeout, clearTimeout,
     fetch: async () => { throw new Error("Unexpected network request"); },
   });
   await ready;
@@ -162,6 +162,23 @@ test("the global clipboard shortcut opens the capture card and keeps its origina
   assert.equal(written.refine,false);
   session.app.quit();
   assert.equal(session.shortcuts.size,0);
+});
+
+test("retrying a browser save replays its merge receipt so the new source can still be split", async t => {
+  const session = await launch(t);
+  const origin = {text:"harbor",base:"harbor",translation:"港口",title:"阅读",kind:"词汇",
+    url:"https://example.com/first",context:"There is a small harbor."};
+  await session.study("capture",origin);
+  const arrival = {...origin,url:"https://example.com/new",context:"The ship reached the harbor.",
+    smartMerge:true,requestId:"browser-capture-qa"};
+  const first = await session.study("capture",arrival);
+  assert.equal(first.autoMerged,true);
+  const retry = await session.study("capture",arrival);
+  assert.equal(retry.autoMerged,true);
+  assert.equal(retry.attachedAt,first.attachedAt);
+  assert.equal((await session.study("read")).records[0].encounters.length,1);
+  const split = await session.study("captureSplit",{...arrival,id:first.id,attachedAt:first.attachedAt,translation:""});
+  assert.ok(split.targetId);
 });
 
 test("closing Folio can cancel, hide to the tray, reopen, or quit", async (t) => {

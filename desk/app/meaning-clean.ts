@@ -9,7 +9,8 @@ function shortGloss(values: string[], limit: number) {
 }
 
 export function cleanDictionaryMeaning(raw: string) {
-  const groups = new Map<string, Set<string>>();
+  const seen = new Map<string, Set<string>>();
+  const entries: {pos:string; words:string[]}[] = [];
   let current = "";
   for (const line of raw.replace(/\\n/g, "\n").split(/\r?\n|[;；]/u)) {
     const tagged = line.trim().match(part);
@@ -22,13 +23,15 @@ export function cleanDictionaryMeaning(raw: string) {
       .trim();
     if (!value || (!tagged && /^(?:[a-z'-]+\s*的|DOS内部命令)/i.test(value))) continue;
     const words = value.split(/[,，、]/u).map(item => item.trim().replace(/[。.!！]+$/u, "")).filter(Boolean);
-    if (!groups.has(current)) groups.set(current, new Set());
-    words.forEach(word => groups.get(current)!.add(word));
+    const prior = seen.get(current) ?? new Set<string>();
+    const fresh = [...new Set(words)].filter(word => !prior.has(word));
+    fresh.forEach(word => prior.add(word));
+    seen.set(current,prior);
+    if (fresh.length) entries.push({pos:current,words:fresh});
   }
-  const entries = [...groups].filter(([, values]) => values.size);
   return {
-    summary: shortGloss([...(entries[0]?.[1] ?? [])], 26),
-    senses: entries.slice(0, 6).map(([pos, values]) => (pos ? pos + ". " : "") + shortGloss([...values], 34)),
+    summary: shortGloss(entries[0]?.words ?? [], 26),
+    senses: entries.slice(0, 6).map(({pos,words}) => (pos ? pos + ". " : "") + shortGloss(words, 34)),
     full: raw,
   };
 }

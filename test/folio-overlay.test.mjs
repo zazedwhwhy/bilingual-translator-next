@@ -445,6 +445,7 @@ test("the browser sends its actual version and permission with the capture reque
     chrome: {
       runtime: { getManifest: () => browserManifest },
       permissions: { contains: async () => true },
+      storage: {local:{get:async () => ({folioFluentReadEnabled:true})}},
     },
     AbortSignal,
     fetch: async (url, options) => {
@@ -459,11 +460,30 @@ test("the browser sends its actual version and permission with the capture reque
   assert.equal(result.state, "pending");
 });
 
+test("website permission for the selection bubble alone does not report FluentRead as enabled", async () => {
+  let assistant;
+  const rpc = await browserScript("rpc", {
+    chrome: {
+      runtime:{getManifest:() => browserManifest},
+      permissions:{contains:async () => true},
+      storage:{local:{get:async () => ({folioSelectionBubble:true,folioFluentReadPreference:false})}},
+    },
+    AbortSignal,
+    fetch:async (_url,{body}) => {
+      assistant = JSON.parse(body).assistant;
+      return {ok:true,json:async () => ({result:{desktopVersion:"0.7.1",protocol:3}})};
+    },
+  });
+  await rpc.localRequest("ping",{},"token");
+  assert.equal(assistant.fluentReadEnabled,false);
+});
+
 test("pairing stops with an update prompt when the desktop returns the legacy ping response", async () => {
   const rpc = await browserScript("rpc", {
     chrome: {
       runtime: { getManifest: () => browserManifest },
       permissions: { contains: async () => false },
+      storage: {local:{get:async () => ({})}},
     },
     AbortSignal,
     fetch: async () => ({ ok: true, json: async () => ({ result: "Folio" }) }),

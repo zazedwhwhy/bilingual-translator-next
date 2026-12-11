@@ -78,6 +78,8 @@ let registeredShortcut = "";
 let shortcutWarning = "";
 let refinements = Promise.resolve();
 let batch: {controller: AbortController; progress: FillProgress; running: boolean} | undefined;
+type MergeReceipt = {state:string; id:string; autoMerged:true; mergedTranslation:string; attachedAt:number | null};
+const mergeReceipts = new Map<string,{source:string; receipt:MergeReceipt}>();
 function notify() {
   win?.webContents.send("folio:changed");
 }
@@ -124,26 +126,18 @@ async function offlineMeaning(text: string) {
   return hit ? {...hit, from:"离线词典 · " + hit.base} : null;
 }
 
-async function contextualMeaning(row: Card, ai: Connection | null, key: string | null, signal?: AbortSignal) {
-  let meaning = "";
-  if (ai) {
-    try {
-      meaning = await assist({kind:"captureMeaning", text:row.text, context:row.context}, ai, undefined, signal);
-    } catch (error) {
-      if (!key) throw error;
-    }
-  }
-  if (!/[\p{Script=Han}]/u.test(meaning) && key) meaning = await translateMeaning(row.text, key, undefined, signal);
+async function contextualMeaning(row: Card, ai: Connection, signal?: AbortSignal) {
+  const meaning = await assist({kind:"captureMeaning", text:row.text, context:row.context}, ai, undefined, signal);
   return /[\p{Script=Han}]/u.test(meaning) ? cleanDictionaryMeaning(meaning).summary : "";
 }
 
 async function refineCapture(id: string, before: string) {
-  const ai = connection, key = translationKey;
-  if (!capturePrefs.read().refine || (!ai && !key)) return;
+  const ai = connection;
+  if (!capturePrefs.read().refine || !ai) return;
   const row: Card | undefined = (await library.read()).records.find((item: Card) => item.id === id);
   if (!row || row.translation !== before) return;
-  const after = await contextualMeaning(row, ai, key);
-  if (!after || after === before || !capturePrefs.read().refine || ai !== connection || key !== translationKey) return;
+  const after = await contextualMeaning(row, ai);
+  if (!after || after === before || !capturePrefs.read().refine || ai !== connection) return;
   const expected = JSON.stringify(row);
   if (row.pendingMeaning) {
     const result = await library.resolveMeaning({id, translation:after, smartMerge:true, expected});
@@ -179,7 +173,7 @@ async function pendingBatch(command: unknown) {
     void fillPendingMeanings(items, {
       offline: async row => (await offlineMeaning(row.text))?.meaning ?? "",
       translate: key ? async row => key === translationKey ? translateMeaning(row.text,key,undefined,controller.signal) : "" : undefined,
-      contextual: ai ? async row => ai === connection ? contextualMeaning(row,ai,null,controller.signal) : "" : undefined,
+      contextual: ai ? async row => ai === connection ? contextualMeaning(row,ai,controller.signal) : "" : undefined,
       save: async (row, translation) => {
         const result = await library.resolveMeaning({id:row.id,translation,smartMerge:true,expected:JSON.stringify(row)});
         return ["created","duplicate","encounter"].includes(result.state);
@@ -200,11 +194,22 @@ async function capture(input: any) {
   if (input.lookupMissing === true || input.automaticMeaning === true) {
     const hit = await offlineMeaning(clip.text).catch(() => null);
     if (input.lookupMissing === true && !translation) translation = localUsage(clip.text,clip.context)?.meaning || hit?.meaning || "";
-    broad = !!hit && hit.meaning === translation && (hit.senses?.length ?? 0) > 1;
+    broad = !!hit && hit.meaning === translation && hit.senses.length > 1;
   }
-  const result = await library.capture({...input, ...clip, translation,
+  const result = await library.capture({...input, ...clip, translation, base:input.base ?? await captureBase(clip.text),
+    smartMerge:input.smartMerge === true && !broad,
     deferMeaning:input.lookupMissing === true && translation ? false : input.deferMeaning});
-  if (input.refineAfterCapture === true && capturePrefs.read().refine && (connection || translationKey) &&
+  if (typeof input.requestId === "string" && /^[a-z0-9-]{1,70}$/i.test(input.requestId) && input.senseId === undefined) {
+    const source = JSON.stringify([clip.text, clip.context, clip.url]);
+    const previous = mergeReceipts.get(input.requestId);
+    if (result.state === "duplicate" && previous?.source === source && previous.receipt.id === result.id) return previous.receipt;
+    if ("autoMerged" in result && result.autoMerged) {
+      mergeReceipts.set(input.requestId,{source,receipt:{state:result.state,id:result.id,
+        autoMerged:true,mergedTranslation:result.mergedTranslation,attachedAt:result.attachedAt}});
+      if (mergeReceipts.size > 128) mergeReceipts.delete(mergeReceipts.keys().next().value!);
+    }
+  }
+  if (input.refineAfterCapture === true && capturePrefs.read().refine && connection &&
       (result.state === "pending" || (result.state === "created" && broad))) {
     refinements = refinements.then(() => refineCapture(result.id, translation || "")).catch(() => {});
   }
@@ -215,6 +220,7 @@ async function splitCapture(input: any) {
   const result = await library.moveSource({id:input.id,context:input.context,url:input.url,
     expectedAt:input.attachedAt,saveForLater:input.saveForLater === true,
     newTranslation:typeof input.translation === "string" ? input.translation : ""});
+  mergeReceipts.delete(input.requestId);
   notify();
   return result;
 }
@@ -338,7 +344,6 @@ async function browserCommand(route: string, payload: any) {
     }
     const result = await capture({
       ...clip,
-      base: await captureBase(clip.text),
       translation: payload.translation,
       kind: payload.kind,
       senseId: payload.senseId,

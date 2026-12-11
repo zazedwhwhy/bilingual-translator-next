@@ -18,6 +18,12 @@ test("empty entries stay empty and subject labels do not enter the summary", () 
   });
 });
 
+test("distinct senses can share a part of speech", () => {
+  const result = cleanDictionaryMeaning("n. 银行，金融机构；河岸，堤岸；银行\nn. 河岸");
+  assert.equal(result.summary,"银行，金融机构");
+  assert.deepEqual(result.senses,["n. 银行，金融机构","n. 河岸，堤岸"]);
+});
+
 test("a dictionary entry with many glosses keeps the summary and chip list short", () => {
   const result = cleanDictionaryMeaning("n. " + "这是一条特别长的用于检查截断边界的离线词典中文释义".repeat(2) +
     "; vt. 使用；vi. 收录；adj. 快速的；adv. 立刻；prep. 关于；pron. 他");

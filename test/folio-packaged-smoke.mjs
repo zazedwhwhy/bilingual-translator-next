@@ -44,7 +44,24 @@ try {
   const capture = await request('capture', { ...clip, kind: '词汇', translation: meaning });
   assert.ok(capture.id);
   assert.equal((await request('probe', clip)).known, true);
-  console.log(`Folio ${version} opened, paired, looked up a word offline and saved a card.`);
+  const bank = {...clip,text:'bank',context:'She opened an account at the bank.',url:'https://example.org/account'};
+  const dictionary = await request('meaning',bank);
+  assert.ok(dictionary.meaning.length <= 26);
+  assert.ok(dictionary.senses.length >= 2);
+  assert.match(dictionary.fullMeaning,/银行/);
+  const {id} = await request('capture',{...bank,translation:'银行',kind:'词汇',smartMerge:true});
+  const shore = {...bank,context:'She sat on the bank of the river.',url:'https://example.org/shore'};
+  const ambiguous = await request('capture',{...shore,kind:'词汇',smartMerge:true,lookupMissing:true,deferMeaning:true});
+  assert.equal(ambiguous.state,'choose');
+  const second = {...bank,context:'The bank approved their loan.',url:'https://example.org/loan'};
+  const input = {...second,translation:'银行',kind:'词汇',smartMerge:true,requestId:'folio-package-smoke'};
+  const receipt = await request('capture',input);
+  assert.equal(receipt.id,id);
+  assert.equal(receipt.autoMerged,true);
+  assert.deepEqual(await request('capture',input),receipt);
+  const split = await request('capture-split',{...input,id,translation:'',attachedAt:receipt.attachedAt});
+  assert.ok(split.targetId && split.targetId !== id);
+  console.log(`Folio ${version}: paired, looked up ECDICT, saved, distinguished a broad entry, merged, retried and split its source.`);
 } finally {
   child.kill();
   await closed;

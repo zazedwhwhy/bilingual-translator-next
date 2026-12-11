@@ -28,8 +28,10 @@ export async function fillPendingMeanings<T>(
       const meaning = await lookup(item).catch(() => "");
       if (signal.aborted) break;
       if (!meaning.trim()) continue;
-      if (await sources.save(item, meaning.trim()).catch(() => false)) filled++;
-      break;
+      if (await sources.save(item, meaning.trim()).catch(() => false)) {
+        filled++;
+        break;
+      }
     }
     if (signal.aborted) break;
     processed++;

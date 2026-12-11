@@ -8,11 +8,16 @@ void (async () => {
   const abort = new AbortController();
   const listening = {capture:true,signal:abort.signal};
   const fluentRead = "fluent-read-selection-translator-container";
-  let bubble, timer, update;
+  let bubble, timer, update, observedRoot;
 
   const remove = () => {
     bubble?.remove();
     bubble = undefined;
+  };
+  const dismiss = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    remove();
   };
   function competingCard() {
     if (document.querySelector('[data-bt-next="folio-help"]')) return true;
@@ -57,6 +62,7 @@ void (async () => {
     });
     shadow.append(css,button);
     document.documentElement.append(bubble);
+    observeFluentRead();
   }
   function queue() {
     clearTimeout(timer);
@@ -72,29 +78,36 @@ void (async () => {
   document.addEventListener("pointerup",event => {
     if (!event.composedPath().includes(bubble)) queue();
   },listening);
-  document.addEventListener("selectionchange",() => {
-    clearTimeout(timer);
-    remove();
-  },listening);
+  document.addEventListener("selectionchange",dismiss,listening);
   document.addEventListener("keydown",event => {
-    if (event.key === "Escape") remove();
+    if (event.key === "Escape") dismiss();
   },listening);
   document.addEventListener("keyup",event => {
     if (event.shiftKey && /^(Arrow|Home|End)/.test(event.key)) queue();
   },listening);
-  window.addEventListener("scroll",remove,listening);
-  const watch = new MutationObserver(checkCompetitor);
+  window.addEventListener("scroll",dismiss,listening);
+  const watch = new MutationObserver(() => {
+    if (!bubble) return;
+    observeFluentRead();
+    checkCompetitor();
+  });
+  const fluentWatch = new MutationObserver(checkCompetitor);
+  function observeFluentRead() {
+    const host = document.getElementById(fluentRead);
+    const root = host && (chrome.dom?.openOrClosedShadowRoot?.(host) || host.shadowRoot);
+    if (root === observedRoot) return;
+    observedRoot = root;
+    fluentWatch.disconnect();
+    if (root) fluentWatch.observe(root,{childList:true,subtree:true,attributes:true});
+  }
   watch.observe(document.documentElement,{childList:true,subtree:true});
-  const fluentHost = document.getElementById(fluentRead);
-  const fluentRoot = fluentHost && (chrome.dom?.openOrClosedShadowRoot?.(fluentHost) || fluentHost.shadowRoot);
-  if (fluentRoot) watch.observe(fluentRoot,{childList:true,subtree:true,attributes:true});
   chrome.storage.onChanged.addListener(function changed(changes, area) {
     if (area !== "local" || changes.folioSelectionBubbleEnabled?.newValue !== false) return;
     abort.abort();
     watch.disconnect();
-    clearTimeout(timer);
+    fluentWatch.disconnect();
     if (update) cancelAnimationFrame(update);
-    remove();
+    dismiss();
     chrome.storage.onChanged.removeListener(changed);
     delete globalThis[active];
   });

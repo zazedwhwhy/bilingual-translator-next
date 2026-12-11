@@ -1404,7 +1404,7 @@ function capturePreferences() {
   }).then(apply));
   save.disabled = true;
   section.append(el("h3","","剪贴板速记"),toggle(enable,"启用全局速记快捷键"),
-    inputLabel("全局快捷键",shortcut),toggle(refine,"连接 AI 或翻译后，收录时自动补齐或精简词义"),save,status);
+    inputLabel("全局快捷键",shortcut),toggle(refine,"连接 AI 后，收录时自动补齐或精简词义"),save,status);
   body.append(section,el("hr","divider"));
   void service("captureOptions").then(value => {
     apply(value);
@@ -2618,6 +2618,7 @@ function renderQuickCapture(dialog: HTMLDialogElement, clip: {kind:string; term:
       return;
     }
     busy = save.disabled = true;
+    const active = revision;
     const translation = meaning.value.trim();
     const payload = {text, context, translation, type:"manual", title:"剪贴板", url:"", senseId,
       deferMeaning:!translation && (!senseId || senseId === "new"), smartMerge:true,
@@ -2625,7 +2626,7 @@ function renderQuickCapture(dialog: HTMLDialogElement, clip: {kind:string; term:
       meaningShown:!!translation};
     try {
       const result = await service("capture",payload);
-      if (!dialog.open) return;
+      if (!dialog.open || active !== revision) return;
       resultArea.replaceChildren();
       if (result.state === "choose") {
         status.textContent = "这次原句属于哪个义项？";
@@ -2670,9 +2671,6 @@ function renderQuickCapture(dialog: HTMLDialogElement, clip: {kind:string; term:
   };
   const lookup = async () => {
     const active = ++revision, word = term.value.trim();
-    automatic = chosen = false;
-    meaning.value = "";
-    resultArea.replaceChildren();
     preview.replaceChildren();
     updateSentence();
     if (!word) return;
@@ -2710,8 +2708,18 @@ function renderQuickCapture(dialog: HTMLDialogElement, clip: {kind:string; term:
       preview.append(full);
     }
   };
+  let timer: ReturnType<typeof setTimeout>;
+  const resetMeaning = () => {
+    revision++;
+    clearTimeout(timer);
+    chosen = automatic = saved = false;
+    save.hidden = false;
+    meaning.value = "";
+    resultArea.replaceChildren();
+  };
   const selectTerm = (text: string) => {
     term.value = text;
+    resetMeaning();
     void lookup();
   };
   line.onpointerup = () => {
@@ -2719,16 +2727,18 @@ function renderQuickCapture(dialog: HTMLDialogElement, clip: {kind:string; term:
     if (selection?.anchorNode && selection.focusNode && line.contains(selection.anchorNode) && line.contains(selection.focusNode) &&
         /^[A-Za-z][A-Za-z'’ -]{0,599}$/.test(text) && source.value.includes(text)) selectTerm(text);
   };
-  let timer: ReturnType<typeof setTimeout>;
   term.oninput = () => {
-    revision++;
-    clearTimeout(timer);
-    meaning.value = "";
+    resetMeaning();
     preview.replaceChildren();
     timer = setTimeout(() => { if (dialog.open) void lookup(); }, 160);
   };
   source.oninput = updateSentence;
-  meaning.oninput = () => { chosen = true; automatic = false; };
+  meaning.oninput = () => {
+    revision++;
+    clearTimeout(timer);
+    chosen = true;
+    automatic = false;
+  };
   const example = action("AI 补一句例句", async () => {
     const word = term.value.trim();
     if (!word || source.value.trim()) return;
