@@ -1,53 +1,35 @@
-# 拾页第三轮视觉验收
+# 拾页第二阶段复习视觉验收
 
-2026 年 12 月 10 日。以上一轮签名包的截图作为对照，按本轮规格检查实际纸张纹理、层次和操作。使用临时桌面学习库、隔离 Chrome 配置和同一条离线测试例句。组合截图将 Retina 原图归一到 CSS 尺寸，浏览器原图保留 DPR 1。
+对照以改造前的签名拾页应用作为粉色纸本基线。两版使用相同的临时学习库和示例语境，分别在各自的 Electron 应用内截图。旧版没有热身或闪卡，用同尺寸的便签、独立词题面和释义反馈作为最近的可比状态。新版查看使用了最终签名应用。
 
-| 界面与状态 | CSS 尺寸 | 两轮原图尺寸 | 基线 | 最终画面 |
-| --- | --- | --- | --- | --- |
-| 紧凑便签，待学提醒 | 376×258 | 752×516，DPR 2 | [上一轮](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round2/final-compact.png) | [第三轮](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-compact.png) · [对照](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/compact-comparison.png) |
-| 日课，输入释义 | 454×554 | 908×1108，DPR 2 | [上一轮](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round2/final-lesson.png) | [第三轮](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-lesson.png) · [对照](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/lesson-comparison.png) |
-| 展开学习台，今日学习 | 940×700 | 1880×1400，DPR 2 | [上一轮](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round2/final-expanded.png) | [第三轮](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-expanded.png) · [对照](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/expanded-comparison.png) |
-| 成长路线，周练记录 | 680×520 | 1360×1040，DPR 2 | [上一轮](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round2/final-growth.png) | [第三轮](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-growth.png) · [对照](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/growth-comparison.png) |
-| 表达库，索引卡列表 | 680×520 | 1360×1040，DPR 2 | [上一轮](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round2/final-library.png) | [第三轮](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-library.png) · [对照](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/library-comparison.png) |
-| 设置，学习偏好 | 680×520 | 1360×1040，DPR 2 | [上一轮](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round2/final-preferences.png) | [第三轮](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-preferences.png) · [对照](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/preferences-comparison.png) |
-| Chrome 弹窗，收录表单 | 358×760 | 358×760，DPR 1 | [上一轮](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round2/final-extension-popup.png) | [第三轮](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-extension-popup.png) · [对照](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/extension-popup-comparison.png) |
-| Chrome 网页，原位学习卡 | 900×640 | 900×640，DPR 1 | [上一轮](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round2/final-overlay.png) | [第三轮](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-overlay.png) · [对照](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/overlay-comparison.png) |
+| 状态 | CSS 视口 | 两侧原图 | 基线与最终截图 |
+| --- | --- | --- | --- |
+| 便签，热身和提醒同屏 | 376×258 | 752×516，DPR 2 | [基线](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/before-compact.png) · [最终](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/final-compact.png) · [并排对照](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/compact-comparison.png) |
+| 原句四选一 | 454×554 | 908×1108，DPR 2 | [基线](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/before-sentence-choice.png) · [最终](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/final-sentence-choice.png) · [并排对照](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/sentence-choice-comparison.png) |
+| 独立词题面 | 454×554 | 908×1108，DPR 2 | [基线](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/before-standalone-choice.png) · [最终](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/final-standalone-choice.png) · [并排对照](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/standalone-choice-comparison.png) |
+| 闪卡正面与翻面 | 454×554 | 908×1108，DPR 2 | [正面对照](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/flashcard-front-comparison.png) · [背面对照](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/flashcard-revealed-comparison.png) |
+| 结算与当周印章 | 454×554 | 908×1108，DPR 2 | [基线](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/before-complete.png) · [最终](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/final-complete.png) · [并排对照](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/complete-comparison.png) |
 
-## 核对结果
-
-| 项目 | 渲染结果 |
-| --- | --- |
-| 颜色与材质 | 展开页以 28px 横线贯穿，纸纹和粉色光照在整个阅读区连续。日课首页的和纸胶带固定在主便签顶边。设置也显示有纸纹的樱粉横线。 |
-| 版式与层次 | 820px 最大阅读宽度在宽窗时生效。成长路线使用虚线分节，「主动用出的表达」与周记录共用页面纸面。表达库的导入导出用虚线纸签，三条学习入口用淡粉页签，表达索引卡用窄玫瑰色纸边。 |
-| 字体与文案 | 沿用 macOS 的中文圆体和英文衬线字体分工。检查 680px 窄窗里的标题、操作、索引卡及对话框标签。保留原来的界面标题、题干和操作名称。 |
-| 控件与状态 | 主按钮以 `#D1587E` 哑光色与压印边呈现，周印章有 34px 圆形槽和当日提示环，进度线为 5px。白字在常态、悬停及系统高对比度偏好下分别为 3.88∶1、4.81∶1 和 4.81∶1。 |
-| 图像与边缘 | 复用已有纸纹、应用和托盘图标。确认便签卷角、日课的胶带和孔洞、展开窗 14px 透明圆角以及最大化直角。打开设置后，遮罩沿窗口圆角裁切。 |
-
-局部检查见[成长周报与嵌套区](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-growth-weekly.png)、[设置的键盘焦点](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-preferences-focus.png)、[最小展开窗](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-expanded-minimum.png)、[最大化宽窗](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-expanded-maximized.png)、[FluentRead 测试浮窗](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-fluentread.png)与[窗口边缘 alpha 采样](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-corners.txt)。
-
-第三轮的 680×520 对照通过签名包的渲染视口复现。并实际打开了 940×700 的[成长路线](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-wide-growth.png)、[表达库](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-wide-library.png)和[设置](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-wide-preferences.png)。
+并排图将两侧原图均按 2∶1 缩至 CSS 尺寸，保留透明边缘，在同一背景色上查看。另用两倍原图检查 [更多菜单](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/final-review-overflow.png)、[静音按钮焦点](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/final-keyboard-enter-muted-control.png) 和 [长原句滚动](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/final-long-sentence-scrolled.png)。
 
 ## 修正与复验
 
-| Before | After | Why |
-| --- | --- | --- |
-| 主任务和阅读卡后声明的背景层覆盖了横线，成长周报内另套卡片。 | 横线印在整张页面上，主任务是真实贴纸样式，周报子区通过虚线直接分节。 | 纸材层次与内容层次一致。 |
-| 普通窗口打开设置后，顶层遮罩会染到透明角点。 | 设置的遮罩沿外框 14px 裁切。最终截图复查四角及 5 像素内侧的透明度。 | 打开对话框时仍显示同一个圆角纸本外框。 |
-| FluentRead 新增按钮样式随工具区插入，停用清理会漏掉样式。 | 将样式节点放在拾页拥有的操作容器中，随该容器清理。 | 保持关闭和重开集成时的状态一致。 |
+| 级别 | Before | After | Why |
+| --- | --- | --- | --- |
+| P2 | 紧凑便签添加热身后，提醒按钮仍在滚动区底部，直接点击不可达。 | 将新增入口改成独立纸签，收紧此状态的垂直间距。最终 376×258 中五个按钮同时可见且可点。 | 保留原提醒操作和便签尺寸。 |
+| P2 | 切到下一张卡时，整个透明边缘出现焦点轮廓。 | 复习区承接程序焦点，焦点轮廓留在真实控件上。 | 键盘继续可用，能确认当前控件。 |
+| P2 | 聚焦发音按钮按 Enter 会抢先翻卡，第一次修正又因禁用按钮而丢失焦点。 | Enter 遵循聚焦控件的原生操作，重画时还原发音按钮焦点。 | 可以连续键盘操作，并从按下状态确认静音设置。 |
 
-预览的设置截图记录了遮罩超出圆角的状态，最终同尺寸截图用于复验。[修正前](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/preview-min-preferences.png) · [修正后](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/round3/final-preferences.png)
+证据顺序为 [初版紧凑便签](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/preview-compact.png)、[较早的键盘焦点](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/preview3-keyboard-tab-focus.png)、[最终紧凑便签](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/final-compact.png) 和 [最终键盘焦点](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/final-keyboard-enter-muted-control.png)。
 
-## 构建与本机核对
+## 验收情况
 
-- 241 项测试通过，桌面类型检查与构建通过。保留现有 DOM ID、学习逻辑和配对协议。
-- [macOS 通用 DMG](/Users/andywang/Documents/Codex/Projects/translate/dist/macos/Folio-Learn-0.7.1-macOS-universal.dmg) 已验证镜像、签名、arm64 与 x86_64。签名包使用临时学习库完成离线查词、收录与日课。Electron 和 Chrome 的隔离验收均无渲染错误。
-- [Windows x64 便携 ZIP](/Users/andywang/Documents/Codex/Projects/translate/dist/Folio-Learn-0.7.1-win-x64.zip) 在 Mac 上按便携包流程交叉构建。校验了 ZIP、x64 PE、30 个应用文件和多尺寸粉色 ICO。原生 Windows 使用待实机验证。
-- 本机应用沿用 `/Applications/拾页.app`，助手沿用 `~/Library/Application Support/Folio Reading Desk/browser-companion`。验收核对学习库、窗口位置和配对文件。
+- 字体。保留中文圆体层次与英文衬线字。独立词加大居中，长原句可纵向滚动，选项没有横向溢出。
+- 间距。原句、选项、快捷键和反馈在同一纸面排布。窄窗的菜单四项操作均可读。基础素材仍使用原来的和纸、孔洞、透明边和纸纹。
+- 色彩。选项以纸白和粉边界区分，主动作使用更深的玫瑰墨色。强调文字、提示按键和当前焦点均可辨认。
+- 图像与细节。对照了透明页边、孔洞、纸纹和新增印章的边缘。复习工具图标使用同一线重，印章与原周记录上的图样一致。
+- 文案与交互。实测数字键选择、Space 翻面、Enter 继续、闪卡三档、填义、静音、撤销掌握、同组错题回流，以及单词库仅有一条时离线生成四个选项。使用临时库确认热身写入释义展示时间，正式到期日和学习历史保持原样。
 
-## 改动文件
-
-- 桌面 `desk/app/desk.css`、`desk/app/renderer.ts`、`desk/app/expression.ts`
-- 浏览器 `desk/browser/popup.html`、`desk/browser/overlay.js`、`desk/browser/fluentread-card.js`
-- 视觉验收 `design-qa.md`
+证据见 [Electron 渲染与流程检查](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/final-review-qa.json) 和 [键盘检查](/Users/andywang/.codex/visualizations/2026/12/10/01a26013-bde1-73c3-811b-b7b28944fea5/folio-qa/review-phase2/final-review-keyboard.json)。Windows 原生操作和联网 AI 示例仍待对应环境验证。
 
 final result: passed
