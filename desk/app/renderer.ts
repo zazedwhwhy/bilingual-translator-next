@@ -14,6 +14,8 @@ import type { ReplayMode } from "./model.ts";
 import type { Card, Stage, Outcome, PageTranslation, MeaningMode, MeaningFeedback, MeaningSource, PracticeFeedback, SourceReview, WrittenMeaningFeedback } from "./model.ts";
 import type { ExpressionComparison } from "./model.ts";
 import { ipcErrorMessage, type Provider, type StartupStatus } from "./api.ts";
+import type { CaptureOptions } from "./capture-settings.ts";
+import type { FillProgress } from "./capture-meanings.ts";
 import { validateEncounter, videoId, translationLabel } from "../../src/learning/encounter.js";
 import { identity } from "../../src/learning/store.js";
 import { expressionSearch } from "../../src/learning/expression.js";
@@ -234,6 +236,7 @@ let expressionComparisons: ExpressionComparison[] = [];
 let linkStatus: LinkStatus | undefined;
 let pairPanel: HTMLElement | undefined;
 let pendingOnly = false, libraryTerm = "", libraryDate = "";
+let captureNotes: Record<string,{before:string;after:string}> = {};
 const service = (command: string, data?: unknown) =>
   window.folio.study(command, data);
 let nextDue: ReturnType<typeof setTimeout>;
@@ -252,6 +255,11 @@ async function refresh() {
   const state = await service("read");
   if (request !== refreshNumber) return;
   cards = state.records;
+  if (page === "library") {
+    const notes = await service("captureNotes").catch(() => null);
+    if (request !== refreshNumber) return;
+    captureNotes = notes ?? {};
+  }
   legacyRecords = state.legacyRecords ?? [];
   expressionComparisons = state.expressionComparisons ?? [];
   level = state.preferences.chosenLevel ? state.preferences.level : "";
@@ -275,6 +283,12 @@ function go(p: Page) {
   page = p;
   notice();
   render();
+  if (p === "library") void service("captureNotes").then(notes => {
+    if (notes && page === "library" && JSON.stringify(notes) !== JSON.stringify(captureNotes)) {
+      captureNotes = notes;
+      render();
+    }
+  }).catch(() => {});
   document.querySelector("main")!.scrollTop = 0;
 }
 function sourceName(url: string) {
@@ -1365,6 +1379,39 @@ function challengeRound(mode: Challenge, round: Material[]) {
   show();
 }
 
+function capturePreferences() {
+  const section = el("section", "capture-preferences");
+  const enable = el("input"), refine = el("input"), shortcut = el("input"), status = el("p","small");
+  enable.type = refine.type = "checkbox";
+  shortcut.maxLength = 80;
+  shortcut.spellcheck = false;
+  status.setAttribute("role","status");
+  const toggle = (input: HTMLInputElement, label: string) => {
+    const node = el("label","variant-check");
+    node.append(input,document.createTextNode(label));
+    return node;
+  };
+  const apply = (value: CaptureOptions & {warning?:string}) => {
+    if (!value) return;
+    enable.checked = value.enabled;
+    refine.checked = value.refine;
+    shortcut.value = value.shortcut;
+    status.textContent = value.warning || "已保存速记设置。";
+    save.disabled = false;
+  };
+  const save = action("保存速记设置", () => service("captureOptions", {
+    enabled:enable.checked, refine:refine.checked, shortcut:shortcut.value,
+  }).then(apply));
+  save.disabled = true;
+  section.append(el("h3","","剪贴板速记"),toggle(enable,"启用全局速记快捷键"),
+    inputLabel("全局快捷键",shortcut),toggle(refine,"连接 AI 或翻译后，收录时自动补齐或精简词义"),save,status);
+  body.append(section,el("hr","divider"));
+  void service("captureOptions").then(value => {
+    apply(value);
+    if (value && !value.warning) status.textContent = "";
+  }).catch(error => { status.textContent = ipcErrorMessage(error); });
+}
+
 function preferences() {
   modalStart("设置");
   const startup = el("input"), startupLabel = el("label","variant-check"), startupNote = el("p","small");
@@ -1375,6 +1422,7 @@ function preferences() {
   startupNote.textContent = "开启后，登录 " + startupLocation;
   startupNote.setAttribute("role","status");
   body.append(startupLabel,startupNote,el("hr","divider"));
+  capturePreferences();
   let startupStatus: StartupStatus;
   void service("startup").then((status: StartupStatus) => {
     if (!startup.isConnected || !modal.open) return;
@@ -2320,12 +2368,39 @@ function libraryView() {
   pending.onchange = () => { pendingOnly = pending.checked; drawLibraryRows(list); };
   const filter = actions(inputLabel("查找英文、释义或场景", term), inputLabel("收录日期", day));
   const onlyPending = el("label", "variant-check");
-  onlyPending.append(pending, document.createTextNode("只看待补释义 · " + cards.filter(card => card.pendingMeaning).length + " 条"));
+  const pendingCount = cards.filter(card => card.pendingMeaning).length;
+  onlyPending.append(pending, document.createTextNode("只看待补释义 · " + pendingCount + " 条"));
   const expressionChoices = expressionLegacySelection(cards,expressionHooks());
-  view.append(filter, onlyPending);
+  view.append(filter, actions(onlyPending, batchFillControls(pendingCount)));
   if (expressionChoices) view.append(expressionChoices);
   view.append(list);
   drawLibraryRows(list);
+}
+
+function batchFillControls(count: number) {
+  const holder = el("div", "batch-fill"), status = el("p", "small");
+  status.setAttribute("role","status");
+  const start = action(`一键补齐待补释义 (${count})`, async () => update(await service("captureBatch","start")));
+  const cancel = action("取消补齐", async () => update(await service("captureBatch","cancel")), "minor");
+  let timer: ReturnType<typeof setTimeout>;
+  function update(value: (FillProgress & {running:boolean}) | null) {
+    if (!holder.isConnected) return;
+    start.hidden = !count || !!value?.running;
+    cancel.hidden = !value?.running;
+    status.textContent = !value ? "" : value.running
+      ? `正在补齐 ${value.processed} / ${value.total}…`
+      : `${value.cancelled ? "已取消。":""}已补齐 ${value.filled} 条，剩余 ${value.remaining} 条需手动补充`;
+    clearTimeout(timer);
+    if (value?.running) timer = setTimeout(poll, 320);
+  }
+  const poll = () => {
+    if (holder.isConnected) void service("captureBatch").then(update).catch(displayError);
+  };
+  start.hidden = !count;
+  cancel.hidden = true;
+  holder.append(start, cancel, status);
+  void Promise.resolve().then(poll);
+  return holder;
 }
 function preservedLibrary() {
   const archive = el("details", "lesson-queue");
@@ -2399,6 +2474,13 @@ function drawLibraryRows(list: HTMLElement) {
       })(),
       el("p", "quote", c.context),
     );
+    const refinement = captureNotes[c.id];
+    if (refinement?.before && refinement.after === c.translation) {
+      const details = el("details", "capture-dictionary");
+      details.append(el("summary","","查看收录时的词典释义"),el("p","",refinement.before),
+        action("恢复词典释义", async () => { await service("undoCaptureRefinement",c.id); await refresh(); }, "minor"));
+      row.append(details);
+    }
     if (c.memo?.reply) row.append(el("p","trans","我的回应　" + c.memo.reply));
     const issues = c.meaningIssues?.filter(issue => issue.resolvedAt === undefined).length;
     if (issues) row.append(el("p","small","待检查认义题 · " + issues));
@@ -2483,7 +2565,203 @@ async function switchWindow(small: boolean, next?: Page) {
   setMaximizeLabel(false);
   if (next) go(next);
 }
+
+let quickOpening = false;
+async function launchQuickCapture() {
+  const dialog = byId<HTMLDialogElement>("quick-capture");
+  if (!dialog || dialog.open || modal.open || quickOpening) return;
+  quickOpening = true;
+  const compact = document.body.classList.contains("compact");
+  try {
+    const clip = await service("captureClipboard");
+    if (modal.open) return;
+    if (compact) {
+      await service("windowMode","lesson");
+      document.body.classList.add("corner-lesson");
+    }
+    renderQuickCapture(dialog,clip);
+    dialog.addEventListener("close", () => {
+      if (compact) void switchWindow(true).catch(displayError);
+    }, {once:true});
+  } finally {
+    quickOpening = false;
+  }
+}
+
+function renderQuickCapture(dialog: HTMLDialogElement, clip: {kind:string; term:string; context:string} | null) {
+  const content = byId("quick-capture-body");
+  const term = el("input"), source = el("textarea"), meaning = el("textarea");
+  const line = el("div","quick-quote"), words = el("div","quick-chips"), preview = el("div","quick-preview");
+  const status = el("p","small"), resultArea = el("div","quick-result");
+  const edit = el("details","quick-edit"), editLabel = el("summary","","改释义");
+  status.setAttribute("role","status");
+  term.value = clip?.term ?? "";
+  term.maxLength = 600;
+  source.value = clip?.kind === "sentence" ? clip.context : "";
+  source.maxLength = 2000;
+  source.rows = 2;
+  meaning.maxLength = 12000;
+  meaning.rows = 2;
+  term.spellcheck = source.spellcheck = false;
+  const editSource = el("details","quick-edit-source");
+  editSource.append(el("summary","","填写或修改原句"),inputLabel("原句（单词可以直接收录）",source));
+  edit.append(editLabel,inputLabel("我的释义",meaning));
+  let revision = 0, automatic = false, chosen = false, busy = false, saved = false;
+
+  const save = action("收录到拾页", () => submit(), "solid");
+  const submit = async (senseId?: string) => {
+    if (busy || saved) return;
+    const text = term.value.trim(), context = source.value.trim() || text;
+    if (!text || !context.includes(text)) {
+      status.textContent = !text ? "请填写英文词句或从原句中选择。": "请选择原句里出现的词或表达。";
+      term.focus();
+      return;
+    }
+    busy = save.disabled = true;
+    const translation = meaning.value.trim();
+    const payload = {text, context, translation, type:"manual", title:"剪贴板", url:"", senseId,
+      deferMeaning:!translation && (!senseId || senseId === "new"), smartMerge:true,
+      lookupMissing:!translation && !chosen, automaticMeaning:automatic, refineAfterCapture:!chosen,
+      meaningShown:!!translation};
+    try {
+      const result = await service("capture",payload);
+      if (!dialog.open) return;
+      resultArea.replaceChildren();
+      if (result.state === "choose") {
+        status.textContent = "这次原句属于哪个义项？";
+        for (const sense of result.senses) {
+          resultArea.append(el("p","small",sense.translation + " · " + sense.context),
+            action("补到这个义项",() => submit(sense.id),"paper-tag"));
+        }
+        resultArea.append(action("作为新义项收录",() => submit("new"),"paper-tag"));
+        return;
+      }
+      saved = true;
+      save.hidden = true;
+      status.textContent = result.autoMerged ? `已并入已有义项（${result.mergedTranslation}）`
+        : result.state === "pending" ? "已收录原句 · 待补释义"
+        : result.state === "duplicate" ? "这条原句已在表达库。" : "已收录到表达库。";
+      if (result.autoMerged) {
+        resultArea.append(action("拆成新义项",async () => {
+          try {
+            await service("captureSplit",{id:result.id,context,url:"",attachedAt:result.attachedAt,
+              translation:chosen && translation !== result.mergedTranslation ? translation : ""});
+            status.textContent = "已拆出新义项，可在表达库核对释义。";
+            resultArea.replaceChildren();
+          } catch (error) { status.textContent = ipcErrorMessage(error); }
+        },"minor"));
+      }
+    } catch (error) {
+      status.textContent = ipcErrorMessage(error);
+    } finally {
+      busy = false;
+      save.disabled = saved;
+    }
+  };
+
+  const updateSentence = () => {
+    const original = source.value.trim();
+    line.replaceChildren();
+    words.replaceChildren();
+    if (!original) return;
+    line.append(markedSentence(original,term.value.trim()));
+    const tokens = [...new Set(original.match(/[A-Za-z]+(?:['’-][A-Za-z]+)*/g) || [])];
+    for (const word of tokens.slice(0,18)) words.append(action(word,() => selectTerm(word),"paper-tag"));
+  };
+  const lookup = async () => {
+    const active = ++revision, word = term.value.trim();
+    automatic = chosen = false;
+    meaning.value = "";
+    resultArea.replaceChildren();
+    preview.replaceChildren();
+    updateSentence();
+    if (!word) return;
+    const speech = el("div","quick-speech");
+    pronunciation(speech,word);
+    preview.append(speech,el("p","small","查询离线词义…"));
+    const hit = await window.folio.lookup(word).catch(() => null);
+    if (active !== revision || chosen || saved || !dialog.open) return;
+    preview.replaceChildren(speech);
+    if (!hit) {
+      preview.append(el("p","small","离线词典未找到，可直接收录或填写释义。"));
+      return;
+    }
+    meaning.value = hit.meaning;
+    automatic = true;
+    const summary = el("p","quick-meaning",hit.meaning);
+    preview.prepend(summary);
+    if ((hit.senses?.length ?? 0) > 1) {
+      const chips = el("div","quick-chips");
+      for (const sense of hit.senses ?? []) {
+        const chip = action(sense,() => {
+          meaning.value = summary.textContent = sense;
+          automatic = false;
+          chosen = true;
+          for (const item of chips.children) item.setAttribute("aria-pressed",String(item === chip));
+        },"paper-tag");
+        chip.setAttribute("aria-pressed","false");
+        chips.append(chip);
+      }
+      preview.append(chips);
+    }
+    if (hit.fullMeaning) {
+      const full = el("details","capture-dictionary");
+      full.append(el("summary","","完整词典"),el("p","",hit.fullMeaning));
+      preview.append(full);
+    }
+  };
+  const selectTerm = (text: string) => {
+    term.value = text;
+    void lookup();
+  };
+  line.onpointerup = () => {
+    const selection = window.getSelection(), text = selection?.toString().trim() || "";
+    if (selection?.anchorNode && selection.focusNode && line.contains(selection.anchorNode) && line.contains(selection.focusNode) &&
+        /^[A-Za-z][A-Za-z'’ -]{0,599}$/.test(text) && source.value.includes(text)) selectTerm(text);
+  };
+  let timer: ReturnType<typeof setTimeout>;
+  term.oninput = () => {
+    revision++;
+    clearTimeout(timer);
+    meaning.value = "";
+    preview.replaceChildren();
+    timer = setTimeout(() => { if (dialog.open) void lookup(); }, 160);
+  };
+  source.oninput = updateSentence;
+  meaning.oninput = () => { chosen = true; automatic = false; };
+  const example = action("AI 补一句例句", async () => {
+    const word = term.value.trim();
+    if (!word || source.value.trim()) return;
+    const active = revision;
+    status.textContent = "正在生成例句…";
+    try {
+      const sentence = (await window.folio.assist({kind:"captureExample",text:word,context:word})).trim();
+      if (active !== revision || !dialog.open || busy || saved || source.value.trim()) return;
+      if (sentence.length > 2000 || !sentence.includes(word) || !/[.!?]["'”’]?$/.test(sentence))
+        throw Error("例句没有保留原词，仍可直接收录这个词。");
+      source.value = sentence;
+      updateSentence();
+      status.textContent = "已加入 AI 例句。";
+    } catch (error) { status.textContent = ipcErrorMessage(error); }
+  },"minor");
+  example.hidden = true;
+  if (clip?.kind !== "sentence") void window.folio.status().then(active => { example.hidden = !active; }).catch(() => {});
+  content.replaceChildren(el("p","small",clip?.kind === "sentence" ? "点选词，或在原句中拖选短语。" :
+    clip ? "单词或短语可以直接收录。" : "输入英文词句，或粘贴原句后选词。"),line,words,
+    inputLabel("要收录的英文",term),editSource,preview,actions(save,example),edit,status,resultArea);
+  dialog.onkeydown = event => {
+    if (event.isComposing || event.key !== "Enter" || event.altKey || event.shiftKey) return;
+    if (!(event.metaKey || event.ctrlKey) && (event.target as HTMLElement).closest("summary,button,textarea")) return;
+    event.preventDefault();
+    void submit();
+  };
+  dialog.addEventListener("close",() => { revision++; clearTimeout(timer); },{once:true});
+  dialog.showModal();
+  term.focus();
+  void lookup();
+}
 async function launchDaily(includeCorrection = false) {
+  if (byId<HTMLDialogElement>("quick-capture")?.open) return;
   if (modal.open && body.dataset.study) return;
   await refresh();
   if (!today().queue.length && !(includeCorrection && pendingFolioChecks(cards).length)) return;
@@ -2563,6 +2841,8 @@ async function init() {
   }
   byId("mini-expand").onclick = () => switchWindow(false, "read").catch(displayError);
   byId("mini-review").onclick = () => launchDaily(true).catch(displayError);
+  const quickButton = byId("mini-quick-capture");
+  if (quickButton) quickButton.onclick = () => launchQuickCapture().catch(displayError);
   modal.addEventListener("close",() => {
     if (document.body.classList.contains("corner-lesson") && !modal.open)
       switchWindow(true).catch(displayError);
@@ -2584,6 +2864,7 @@ async function init() {
   byId("settings").onclick = preferences;
   window.folio.changes(() => Promise.all([refresh(), refreshLink()]).catch(displayError));
   window.folio.startDaily(() => launchDaily().catch(displayError));
+  window.folio.quickCapture?.(() => launchQuickCapture().catch(displayError));
   const c = await window.folio.status();
   if (c) connectionLabel = c.provider + " · " + c.model;
   await refresh();

@@ -2,6 +2,7 @@ import { hasExpressionTarget } from "../../src/learning/expression.js";
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
+import { cleanDictionaryMeaning } from "./meaning-clean.ts";
 type Dictionary = {
   entries: Record<string, string>;
   aliases: Record<string, string>;
@@ -33,7 +34,9 @@ export async function lookup(word: string, folder: string) {
     : Object.hasOwn(dictionary.aliases, normalized)
       ? dictionary.aliases[normalized]
       : null;
-  return base ? { base, meaning: dictionary.entries[base] } : null;
+  if (!base) return null;
+  const { summary, senses, full } = cleanDictionaryMeaning(dictionary.entries[base]);
+  return summary ? { base, meaning: summary, senses, fullMeaning: full } : null;
 }
 
 export type BaseFormLookup = (word:string) => Promise<string | undefined>;

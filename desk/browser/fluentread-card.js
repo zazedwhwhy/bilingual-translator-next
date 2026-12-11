@@ -184,14 +184,10 @@ export function watchFluentRead() {
       selected = {clip, url:location.href};
       const payload = { ...clip, kind:kindFor(clip.text) };
       message("正在收录…");
-      let localMeaning;
-      if (!meaning) {
-        // A failed optional lookup leaves the original eligible for pending capture.
-        try { localMeaning = (await requestHere("meaning", clip))?.meaning; } catch { /* Keep the original. */ }
-      }
       if (!stillShowing(clip)) return;
       const visibleMeaning = cardMeaning(card,clip.text) || meaning;
-      await capture.save({...payload,...captureMeaning(visibleMeaning || localMeaning),
+      await capture.save({...payload,...captureMeaning(visibleMeaning),
+        smartMerge:true, lookupMissing:!visibleMeaning, refineAfterCapture:!visibleMeaning,
         meaningShown:!!visibleMeaning,...(saveForLater ? {saveForLater:true} : {})});
     }
     function bind(item,run) {

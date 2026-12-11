@@ -15,6 +15,7 @@
       <div class="punch-strip">
         <span class="washi" aria-hidden="true"></span>
         <div class="window-controls">
+          <button type="button" id="mini-quick-capture" class="window-control quick-add" aria-label="速记单词/剪贴板" title="速记单词/剪贴板">＋</button>
           <button type="button" class="window-control minimize" data-window-action="minimize" aria-label="最小化" title="最小化"></button>
           <button type="button" class="window-control dismiss" data-window-action="close" aria-label="关闭拾页" title="关闭拾页"></button>
         </div>
@@ -71,6 +72,20 @@
         </div>
       </div>
       <div id="dialog-body"></div>
+    </dialog>
+    <dialog id="quick-capture" aria-labelledby="quick-capture-title">
+      <div class="punch-strip">
+        <span class="washi lesson-washi" aria-hidden="true"></span>
+        <div class="window-controls">
+          <form method="dialog">
+            <button class="window-control dismiss" aria-label="关闭速记" title="关闭速记"></button>
+          </form>
+        </div>
+      </div>
+      <div class="quick-sheet">
+        <h2 id="quick-capture-title">剪贴板速记</h2>
+        <div id="quick-capture-body"></div>
+      </div>
     </dialog>
     <script src="renderer.js" defer></script>
   </body>

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, shell, Tray } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, shell, Tray } from "electron";
 import type { IpcMainInvokeEvent, Point, Rectangle } from "electron";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -20,6 +20,10 @@ import { amendEncounter, applyEncounterCredit, rememberEncounter } from "../../s
 import { localUsage, priorMeaning } from "./meaning.ts";
 import { publishMacCompanion } from "./mac-companion.ts";
 import { anchorNearPoint, clampBoundsToWorkArea, loadWindowState, saveWindowState } from "./window-state.ts";
+import { captureSettings } from "./capture-settings.ts";
+import { captureShortcut, classifyCaptureText } from "./quick-capture.ts";
+import { cleanDictionaryMeaning } from "./meaning-clean.ts";
+import { fillPendingMeanings, type FillProgress } from "./capture-meanings.ts";
 
 const mac = process.platform === "darwin";
 const profileName = "Folio Reading Desk";
@@ -69,12 +73,149 @@ const browserProtocol = 3;
 let assistant: { version: string | null; protocol: number | null; fluentReadEnabled: boolean | null } | undefined;
 let assistantVerifiedAt: number | undefined;
 let firstCapture: { text: string; context: string; pending: boolean } | undefined;
+let capturePrefs: ReturnType<typeof captureSettings>;
+let registeredShortcut = "";
+let shortcutWarning = "";
+let refinements = Promise.resolve();
+let batch: {controller: AbortController; progress: FillProgress; running: boolean} | undefined;
 function notify() {
   win?.webContents.send("folio:changed");
 }
+
+function openQuickCapture() {
+  revealWindow();
+  win?.webContents.send("folio:quick-capture");
+}
+
+function registerCaptureShortcut(shortcut: string) {
+  if (profileOverride || shortcut === registeredShortcut) return true;
+  try {
+    if (shortcut && !globalShortcut.register(shortcut, openQuickCapture)) return false;
+  } catch {
+    return false;
+  }
+  if (registeredShortcut) globalShortcut.unregister(registeredShortcut);
+  registeredShortcut = shortcut;
+  return true;
+}
+
+function captureOptions(data?: {shortcut?: unknown; enabled?: unknown; refine?: unknown}) {
+  let {shortcut, enabled, refine, notes} = capturePrefs.read();
+  if (data !== undefined) {
+    if (typeof data.enabled !== "boolean" || typeof data.refine !== "boolean") throw Error("速记设置无效。");
+    const next = captureShortcut(data.shortcut);
+    if (!registerCaptureShortcut(data.enabled ? next : "")) {
+      return {shortcut, enabled, refine, warning:"这个快捷键已被系统或其他应用占用，原设置仍然有效。"};
+    }
+    try {
+      capturePrefs.write({shortcut:next, enabled:data.enabled, refine:data.refine, notes});
+    } catch (error) {
+      registerCaptureShortcut(enabled ? shortcut : "");
+      throw error;
+    }
+    ({shortcut, enabled, refine} = capturePrefs.read());
+    shortcutWarning = "";
+  }
+  return {shortcut, enabled, refine, warning:shortcutWarning};
+}
+
+async function offlineMeaning(text: string) {
+  const hit = await lookup(text, __dirname);
+  return hit ? {...hit, from:"离线词典 · " + hit.base} : null;
+}
+
+async function contextualMeaning(row: Card, ai: Connection | null, key: string | null, signal?: AbortSignal) {
+  let meaning = "";
+  if (ai) {
+    try {
+      meaning = await assist({kind:"captureMeaning", text:row.text, context:row.context}, ai, undefined, signal);
+    } catch (error) {
+      if (!key) throw error;
+    }
+  }
+  if (!/[\p{Script=Han}]/u.test(meaning) && key) meaning = await translateMeaning(row.text, key, undefined, signal);
+  return /[\p{Script=Han}]/u.test(meaning) ? cleanDictionaryMeaning(meaning).summary : "";
+}
+
+async function refineCapture(id: string, before: string) {
+  const ai = connection, key = translationKey;
+  if (!capturePrefs.read().refine || (!ai && !key)) return;
+  const row: Card | undefined = (await library.read()).records.find((item: Card) => item.id === id);
+  if (!row || row.translation !== before) return;
+  const after = await contextualMeaning(row, ai, key);
+  if (!after || after === before || !capturePrefs.read().refine || ai !== connection || key !== translationKey) return;
+  const expected = JSON.stringify(row);
+  if (row.pendingMeaning) {
+    const result = await library.resolveMeaning({id, translation:after, smartMerge:true, expected});
+    if (result.state !== "choose" && result.state !== "refresh-question") notify();
+    return;
+  }
+  const settings = capturePrefs.read();
+  capturePrefs.write({...settings, notes:{...settings.notes, [id]:{before,after}}});
+  const result = await library.editMeaning({id, translation:after, expected});
+  if (!("state" in result)) notify();
+}
+
+async function undoRefinement(id: string) {
+  const note = capturePrefs.read().notes[id];
+  const row: Card | undefined = (await library.read()).records.find((item: Card) => item.id === id);
+  if (!note || !row || !note.before || row.translation !== note.after) throw Error("这条释义已修改，请在表达库编辑。");
+  const result = await library.editMeaning({id, translation:note.before, expected:JSON.stringify(row)});
+  if ("state" in result) throw Error("释义已变更，请重新打开。");
+  notify();
+}
+
+async function pendingBatch(command: unknown) {
+  if (command === "cancel") batch?.controller.abort();
+  if (command === "start" && !batch?.running) {
+    const items: Card[] = (await library.read()).records.filter((row: Card) => row.pendingMeaning);
+    if (batch?.running) return {...batch.progress,running:true};
+    const controller = new AbortController();
+    const session: NonNullable<typeof batch> = {controller,running:true,progress:{
+      total:items.length,processed:0,filled:0,remaining:items.length,cancelled:false,
+    }};
+    batch = session;
+    const key = translationKey, ai = connection;
+    void fillPendingMeanings(items, {
+      offline: async row => (await offlineMeaning(row.text))?.meaning ?? "",
+      translate: key ? async row => key === translationKey ? translateMeaning(row.text,key,undefined,controller.signal) : "" : undefined,
+      contextual: ai ? async row => ai === connection ? contextualMeaning(row,ai,null,controller.signal) : "" : undefined,
+      save: async (row, translation) => {
+        const result = await library.resolveMeaning({id:row.id,translation,smartMerge:true,expected:JSON.stringify(row)});
+        return ["created","duplicate","encounter"].includes(result.state);
+      },
+    }, controller.signal, progress => { session.progress = progress; }).then(progress => {
+      session.progress = progress;
+      session.running = false;
+      notify();
+    });
+  }
+  return batch ? {...batch.progress,running:batch.running} : null;
+}
+
 async function capture(input: any) {
-  const result = await library.capture(input);
+  const clip = validateEncounter(input);
+  let translation = input.translation;
+  let broad = false;
+  if (input.lookupMissing === true || input.automaticMeaning === true) {
+    const hit = await offlineMeaning(clip.text).catch(() => null);
+    if (input.lookupMissing === true && !translation) translation = localUsage(clip.text,clip.context)?.meaning || hit?.meaning || "";
+    broad = !!hit && hit.meaning === translation && (hit.senses?.length ?? 0) > 1;
+  }
+  const result = await library.capture({...input, ...clip, translation,
+    deferMeaning:input.lookupMissing === true && translation ? false : input.deferMeaning});
+  if (input.refineAfterCapture === true && capturePrefs.read().refine && (connection || translationKey) &&
+      (result.state === "pending" || (result.state === "created" && broad))) {
+    refinements = refinements.then(() => refineCapture(result.id, translation || "")).catch(() => {});
+  }
   if (result.state !== "choose") notify();
+  return result;
+}
+async function splitCapture(input: any) {
+  const result = await library.moveSource({id:input.id,context:input.context,url:input.url,
+    expectedAt:input.attachedAt,saveForLater:input.saveForLater === true,
+    newTranslation:typeof input.translation === "string" ? input.translation : ""});
+  notify();
   return result;
 }
 async function exclusiveAI<T>(request:()=>Promise<T>) {
@@ -122,6 +263,7 @@ async function browserCommand(route: string, payload: any) {
       (current.protocol !== browserProtocol || !current.version)))
     throw Error("浏览器助手版本不配套。请在拾页的「连接浏览器」里打开本版本的扩展文件夹并重新加载。");
   if (route === "/meaning-exposure") return library.exposeMeaning({id:payload.id,at:payload.at,question:"browser-meaning",translation:payload.translation});
+  if (route === "/capture-split") return splitCapture(payload);
   if (route === "/capture-details" || route === "/capture-edit") {
     const records: Card[] = (await library.read()).records;
     const row = records.find(item => item.id === payload.id);
@@ -177,10 +319,7 @@ async function browserCommand(route: string, payload: any) {
     if (prior.length === 1) return { meaning: priorMeaning(prior[0], clip), senseId:prior[0].id,from: "上次收录的释义 · 请核对本句" };
     const usage = localUsage(clip.text, clip.context);
     if (usage) return { meaning: usage.meaning, from: "本地用法提示" };
-    const hit = await lookup(clip.text, __dirname);
-    return hit
-      ? { meaning: hit.meaning, from: "离线词典 · " + hit.base }
-      : null;
+    return offlineMeaning(clip.text);
   }
   if (route === "/explain" || route === "/translate")
     return sharedAssist({
@@ -208,6 +347,10 @@ async function browserCommand(route: string, payload: any) {
       saveForLater: payload.saveForLater === true,
       meaningShown: payload.meaningShown === true || typeof payload.senseId === "string",
       requestId: payload.requestId,
+      smartMerge: payload.smartMerge === true,
+      lookupMissing: payload.lookupMissing === true,
+      automaticMeaning: payload.automaticMeaning === true,
+      refineAfterCapture: payload.refineAfterCapture === true,
     });
     if (!firstCapture && result.state !== "choose") {
       firstCapture = { text: clip.text, context: clip.context, pending: result.state === "pending" };
@@ -236,6 +379,18 @@ ipcMain.handle("folio:study", async (event, cmd: string, data: any) => {
       return;
     case "read":
       return library.read();
+    case "captureClipboard":
+      return classifyCaptureText(clipboard.readText());
+    case "captureOptions":
+      return captureOptions(data);
+    case "captureBatch":
+      return pendingBatch(data);
+    case "captureNotes":
+      return capturePrefs.read().notes;
+    case "undoCaptureRefinement":
+      return undoRefinement(data);
+    case "captureSplit":
+      return splitCapture(data);
     case "encounterAmend": {
       const result = await library.mutate((state:Awaited<ReturnType<typeof library.read>>) => amendEncounter(state,data));
       notify();
@@ -671,7 +826,7 @@ else {
     revealWindow();
   });
   app.on("before-quit", () => { rememberCompactPosition(); quitting = true; });
-  app.on("will-quit", () => {removeTray(); studyNotification?.close();});
+  app.on("will-quit", () => {globalShortcut?.unregisterAll(); batch?.controller.abort(); removeTray(); studyNotification?.close();});
   app.whenReady().then(async () => {
     if (mac) {
       if (startupAvailable) startInTray = app.getLoginItemSettings().wasOpenedAtLogin;
@@ -685,6 +840,7 @@ else {
     const folder = app.getPath("userData");
     await mkdir(folder, { recursive: true });
     library = desktopStore(folder);
+    capturePrefs = captureSettings(join(folder, "capture-settings.json"));
     coach = dailyCoach(folder, () => library.read(), () => connection, undefined, undefined,
       lookupBaseForm);
     companion = new Companion(folder, browserCommand);
@@ -694,6 +850,10 @@ else {
       linkError = (e as Error).message;
     }
     open();
+    const {enabled, shortcut} = capturePrefs.read();
+    if (enabled && !registerCaptureShortcut(shortcut)) {
+      shortcutWarning = "速记快捷键已被占用，可在设置中更换。";
+    }
     powerMonitor.on("resume", notify);
     screen.on("display-metrics-changed", reclampWindows);
     screen.on("display-added", reclampWindows);

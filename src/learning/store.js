@@ -264,7 +264,17 @@ function meaningChange(row, result, action, now) {
   row.acceptedMeanings = [...(row.acceptedMeanings || []), entry];
 }
 
-function saveFolioCapture(state, input, clip, now, pendingId) {
+function captureMeaningMatches(row, translation) {
+  if (!translation?.trim()) return true;
+  const glosses = value => value.split(/[,，、;；\n]/u).map(meaningKey).filter(Boolean);
+  const known = new Set([
+    ...glosses(row.translation),
+    ...(row.acceptedMeanings || []).filter(entry => entry.revokedAt === undefined).flatMap(entry => glosses(entry.text)),
+  ]);
+  return glosses(translation).some(gloss => known.has(gloss));
+}
+
+function saveFolioCapture(state, input, clip, now, pendingId, excludedId = pendingId) {
   const base = input.base === undefined ? "" : clean(input.base, 600, true);
   const question = typeof input.requestId === "string" && /^[a-z0-9-]{1,70}$/i.test(input.requestId)
     ? `browser-capture:${input.requestId}` : "capture";
@@ -275,7 +285,7 @@ function saveFolioCapture(state, input, clip, now, pendingId) {
       row.meaningExposures.push({at:now,question});
   };
   const terms = new Set([identity(clip.text), identity(base)]);
-  const rows = state.records.filter(row => row.id !== pendingId && terms.has(identity(row.text)));
+  const rows = state.records.filter(row => row.id !== excludedId && terms.has(identity(row.text)));
   for (const row of rows) {
     const source = [row, ...(row.encounters || [])].find(source => sameSource(source, clip));
     if (!source) continue;
@@ -290,6 +300,21 @@ function saveFolioCapture(state, input, clip, now, pendingId) {
   }
 
   const senses = rows.filter(row => !row.pendingMeaning);
+  if (input.smartMerge === true && input.senseId === undefined && input.independent !== true &&
+      senses.length === 1 && captureMeaningMatches(senses[0], input.translation)) {
+    const target = senses[0];
+    if ([target, ...(target.encounters || [])].some(source => sameSource(source, clip))) {
+      recordExposure(target);
+      return { state: "duplicate", id: target.id };
+    }
+    const attachedAt = target.waitingForSource ? null : now;
+    attachSource(target, clip, false, now);
+    recordExposure(target);
+    return { state: "encounter", id: target.id, autoMerged: true, mergedTranslation: target.translation, attachedAt };
+  }
+  if (input.smartMerge === true && input.senseId === undefined && senses.length) {
+    return {state:"choose", senses:senses.map(({id,text,translation,context}) => ({id,text,translation,context}))};
+  }
   if (input.deferMeaning === true) {
     if (input.independent) bad("独立理解需要确认义项");
     const id = crypto.randomUUID();
@@ -437,10 +462,11 @@ export class LearningStore {
     return this.mutate(d => {
       const pending = d.records.find(row => row.id === input.id && row.pendingMeaning);
       if (!pending) bad("这条待补释义已变更，请重新打开");
+      if (input.expected !== undefined && JSON.stringify(pending) !== input.expected) return {state:"refresh-question"};
       const translation = clean(input.translation, 12000, true);
       const clip = validateEncounter({ ...pending, title: pending.articleTitle || "", type: "manual" });
       const result = saveFolioCapture(d, { translation, kind: pending.kind, senseId: input.senseId,
-        base:pending.pendingBase, saveForLater:pending.pendingSaveForLater }, clip, now, pending.id);
+        base:pending.pendingBase, saveForLater:pending.pendingSaveForLater, smartMerge:input.smartMerge }, clip, now, pending.id);
       if (result.state === "created") d.records.at(-1).created = pending.created;
       if (result.state !== "choose" && result.state !== "pending") d.records = d.records.filter(row => row !== pending);
       return result;
@@ -451,6 +477,7 @@ export class LearningStore {
     return this.mutate(d => {
       const row = d.records.find(row => row.id === input.id && !row.pendingMeaning);
       if (!row) bad("这条义项已变更，请重新打开");
+      if (input.expected !== undefined && JSON.stringify(row) !== input.expected) return {state:"refresh-question"};
       const translation = clean(input.translation,12000,true);
       if (input.retainAccepted !== true && meaningKey(row.translation) !== meaningKey(translation))
         for (const entry of row.acceptedMeanings || []) entry.revokedAt ??= now;
@@ -472,12 +499,14 @@ export class LearningStore {
     if (!this.bySense) bad("当前学习库不支持调整出处归属。");
     return this.mutate(d => {
       const row = d.records.find(c => c.id === input.id && !c.pendingMeaning);
+      const splitting = typeof input.newTranslation === "string";
       const target = d.records.find(c => c.id === input.targetId && !c.pendingMeaning);
-      if (!row || !target || target === row || identity(row.text) !== identity(target.text))
+      if (!row || (!splitting && (!target || target === row || identity(row.text) !== identity(target.text))))
         bad("请选择同一个写法的其他义项。");
       const sources = [row,...(row.encounters || [])];
       const chosen = sources.find(s => s.context && sameSource(s,input));
-      if (!chosen) bad("这条出处已变动，请重新打开表达库。");
+      if (!chosen || (splitting && input.expectedAt !== (chosen === row ? null : chosen.at)))
+        bad("这条出处已变动，请重新打开表达库。");
       const original = {context:chosen.context,url:chosen.url};
       invalidateEncounters(d,row,now,original);
       invalidateExpression(row,now,original);
@@ -492,7 +521,15 @@ export class LearningStore {
         row.course.stage = row.reading.interval >= 14 ? "maintain" : "recall";
       }
       const excerpt = validateEncounter({...chosen,text:chosen.sourceText || chosen.text,title:chosen.title || chosen.articleTitle || ""});
-      if (![target,...(target.encounters || [])].some(s => sameSource(s,chosen))) {
+      let targetId = target?.id;
+      if (splitting) {
+        const translation = clean(input.newTranslation, 12000);
+        const result = saveFolioCapture(d, {
+          translation, kind: row.kind, senseId: "new", deferMeaning: !translation,
+          saveForLater: input.saveForLater === true, meaningShown: false,
+        }, excerpt, now, undefined, row.id);
+        targetId = result.id;
+      } else if (![target,...(target.encounters || [])].some(s => sameSource(s,chosen))) {
         attachSource(target,excerpt,false,now);
       }
       if (!row.pastSources?.some(s => sameSource(s,original) && s.translation === chosen.translation))
@@ -513,7 +550,7 @@ export class LearningStore {
       if (row.studySource && sameSource(row.studySource,original)) delete row.studySource;
       if (row.sourceReviews) row.sourceReviews = row.sourceReviews.filter(s => !sameSource(s,original));
       for (const issue of row.meaningIssues || []) if (sameSource(issue,original)) issue.resolvedAt ??= now;
-      return {id:row.id,targetId:target.id};
+      return splitting ? {id:row.id,targetId} : {id:row.id};
     });
   }
   acceptedMeaning(input, now = Date.now()) {

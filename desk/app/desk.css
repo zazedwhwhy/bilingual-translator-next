@@ -246,6 +246,8 @@ main {
 }
 .window-control.dismiss::before { transform: rotate(45deg); }
 .window-control.dismiss::after { transform: rotate(-45deg); }
+.window-control.quick-add { font-size: 20px; line-height: 1; }
+.window-control.quick-add::before { content: none; }
 .window-control.maximize::before {
   height: 9px;
   background: transparent;
@@ -540,7 +542,7 @@ dialog h2 {
 }
 dialog h2:lang(en) { font-family: var(--serif); }
 dialog h3.english-heading { font-family: var(--serif); }
-#dialog-body {
+#dialog-body, .quick-sheet {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
@@ -832,6 +834,20 @@ body.compact {
 }
 .corner-lesson dialog::backdrop { background: transparent; }
 .corner-lesson #dialog-body { flex: 1; padding: 12px 20px 20px; box-shadow: none; }
+.corner-lesson .quick-sheet { flex: 1; padding: 16px 20px 20px; box-shadow: none; }
+.quick-sheet > h2 { margin-bottom: 8px; }
+.quick-sheet .field { margin: 8px 0; }
+.quick-sheet .actions { margin: 12px 0 8px; }
+.quick-sheet .small:empty, .batch-fill .small:empty { display: none; }
+.quick-quote .quote { margin: 8px 0; user-select: text; }
+.quick-chips { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 4px 0 8px; }
+.quick-chips button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.quick-meaning { font-weight: 700; margin: 8px 0 4px; }
+.quick-edit, .quick-edit-source, .capture-dictionary { margin-block: 8px; }
+.capture-dictionary p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.batch-fill { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.batch-fill p { margin: 0; }
+.capture-preferences .variant-check { display: flex; margin-block: 8px; }
 .corner-lesson .lesson-minimize { display: grid; }
 .corner-lesson .quote { overflow-wrap: anywhere; }
 .quote mark { background: var(--highlight); color: var(--ink); padding: 0 .12em; border-radius: 3px; }

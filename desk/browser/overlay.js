@@ -2,7 +2,7 @@ import { captureEncounter } from "./src/content/encounter.js";
 import { sourceLink, videoStamp, translationLabel } from "./src/learning/encounter.js";
 import { fluentReadSelection } from "./fluentread-card.js";
 import { kindFor, requestHere } from "./here.js";
-import { captureActions, captureMeaning } from "./capture.js";
+import { captureActions, captureMeaning, highlightTerm, meaningTools, readAloud } from "./capture.js";
 import { downloadEncounter } from "./src/ui/folio-export.js";
 let closePrevious;
 function pointed(hover = [...document.querySelectorAll(":hover")].at(-1)) {
@@ -170,6 +170,14 @@ export async function openOverlay(chosen, initialCapture) {
     textarea { height: 56px; }
     input[type=checkbox] { width: auto; margin: 0 4px; }
     .original { font: 17px/1.5 var(--serif); }
+    mark { background: #FFE6A7; color: var(--ink); padding-inline: 2px; }
+    .meaning-line { font-weight: 700; white-space: pre-line; }
+    .capture-tools, .sense-chips { display:flex; flex-wrap:wrap; gap: 2px 4px; align-items:center; }
+    .ink-tool { background: transparent; border-color: transparent; box-shadow:none; color:var(--berry); }
+    .sense-chips .ink-tool { background:#FFF9FB; border-color:#DFB0C1; }
+    .sense-chips [aria-pressed="true"] { background:var(--accent-soft); border-color:var(--berry); }
+    .dictionary-full { color:var(--muted); font-size:12px; }
+    .dictionary-full p { white-space:pre-wrap; }
     .muted, small { color: var(--muted); }
     .muted { font-size: 12px; }
     .flag { color: var(--berry); }
@@ -326,10 +334,7 @@ export async function openOverlay(chosen, initialCapture) {
     }
     return;
   }
-  let revision = 0,
-    aided = false,
-    inspection,
-    lookupTimer;
+  let revision = 0, aided = false, automatic = false, manuallyEdited = false, lookupTimer;
   const original = make("p", clip.context);
   if (standalone) card.append(make("small", "当前选区使用拾页词典与 AI。"));
   if (clip.type === "video") card.append(make("small", videoStamp(clip.url)));
@@ -355,6 +360,7 @@ export async function openOverlay(chosen, initialCapture) {
   const partsState = make("p");
   const partsToggle = btn("分段选搭配",() => {
     selectingParts = !selectingParts;
+    if (selectingParts) original.textContent = clip.context;
     chosenParts = [];
     partsToggle.textContent = selectingParts ? "取消分段选择" : "分段选搭配";
     partsState.textContent = selectingParts ? "在上方原句依次划选搭配的每一部分。" : "";
@@ -364,19 +370,24 @@ export async function openOverlay(chosen, initialCapture) {
   card.append(editor);
   const answer = make("p"),
     buttons = make("div"),
+    tools = make("div"),
+    edit = make("details"),
+    secondary = make("div"),
     more = make("details");
-  more.append(make("summary", "更多帮助 / 修改释义"));
+  answer.className = "meaning-line";
+  buttons.className = "capture-tools";
+  more.append(make("summary", "更多选项"));
   const manual = make("textarea");
   manual.placeholder = "填写或改写本句中的意思";
   manual.maxLength = 12000;
   manual.setAttribute("aria-label", manual.placeholder);
-  more.append(manual);
+  edit.append(make("summary","改释义"),manual);
   const category = make("select");
   for (const k of ["词汇", "表达", "句式"]) {
     const o = make("option", k);
     category.append(o);
   }
-  more.append(category);
+  more.append(category,secondary);
   const selection = () => {
     const text = input.value.trim();
     if (selectingParts) {
@@ -388,12 +399,21 @@ export async function openOverlay(chosen, initialCapture) {
     return { ...clip, text };
   };
   const query = (route) => requestHere(route, selection());
-  function setMeaning(value, from) {
+  function setMeaning(value, from, hit = null) {
     manual.value = value;
+    automatic = !!hit?.base;
     defer.hidden = !!value.trim();
     const lines = value.split(/\n|；/).filter(Boolean);
     answer.textContent = (lines[0] || value).slice(0, 170);
     status.textContent = from;
+    meaningTools(tools,hit,btn,(sense) => {
+      revision++;
+      manual.value = answer.textContent = sense;
+      manuallyEdited = true;
+      automatic = false;
+      status.textContent = "已选择此义项。";
+      capture.reset();
+    });
   }
   const reading = make("input");
   reading.placeholder = "先写下它在这个新语境中的意思";
@@ -411,18 +431,21 @@ export async function openOverlay(chosen, initialCapture) {
     const hit = await query("meaning");
     if (v !== revision) return;
     if (hit) {
-      setMeaning(hit.meaning, hit.from);
+      setMeaning(hit.meaning, hit.from, hit);
       if (hit.senseId) await requestHere("meaning-exposure",{id:hit.senseId,at:Date.now(),translation:hit.meaning});
     }
     else status.textContent = "词典未收录，可看 AI 解释或写下自己的意思。";
   });
-  const explain = btn("AI 解释", async () => {
-    const v = revision;
+  const explain = btn("AI 语境解释", async () => {
+    const v = ++revision;
     used();
     status.textContent = "正在解释这句里的用法…";
     const result = await query("explain");
-    if (v === revision) setMeaning(result, "AI 语境解释");
-  });
+    if (v === revision) {
+      manuallyEdited = true;
+      setMeaning(result, "AI 语境解释");
+    }
+  },"ink-tool");
   const translate = btn("整句翻译", async () => {
     const v = revision;
     used();
@@ -438,7 +461,7 @@ export async function openOverlay(chosen, initialCapture) {
   });
   const message = (text) => { status.textContent = text; };
   function askForMeaning(text) {
-    more.open = true;
+    edit.open = true;
     manual.focus();
     message(text);
   }
@@ -455,24 +478,6 @@ export async function openOverlay(chosen, initialCapture) {
   });
   const save = async ({ independent = false, deferMeaning = false, saveForLater = false } = {}) => {
     keepOpen = true;
-    const v = revision;
-    if (!independent && !deferMeaning && !manual.value.trim()) {
-      try {
-        if (lookupTimer !== undefined) inspectTerm();
-        message("正在查找释义，查到后会继续收录…");
-        const searched = await inspection;
-        if (v !== revision || !host.isConnected) return;
-        if (!searched && !manual.value.trim()) {
-          const hit = await query("meaning");
-          if (v !== revision || !host.isConnected) return;
-          if (hit && !manual.value.trim()) setMeaning(hit.meaning, hit.from);
-        }
-      } catch {
-        if (v !== revision || !host.isConnected) return;
-        // A failed optional lookup must not prevent saving the excerpt.
-        inspection = undefined;
-      }
-    }
     const value = manual.value.trim();
     const ownReading = independent && !reading.hidden ? reading.value.trim() : "";
     if (independent && !reading.hidden && !ownReading) throw Error("请先写下你对当前用法的理解。");
@@ -486,6 +491,10 @@ export async function openOverlay(chosen, initialCapture) {
       kind: category.value,
       independent,
       meaningShown:!independent && !!value,
+      smartMerge:!independent && !deferMeaning,
+      lookupMissing:!independent && !deferMeaning && !value && !manuallyEdited,
+      automaticMeaning:automatic && !deferMeaning,
+      refineAfterCapture:!independent && !deferMeaning && !manuallyEdited,
       ...(saveForLater ? {saveForLater:true} : {}),
     });
   };
@@ -501,10 +510,13 @@ export async function openOverlay(chosen, initialCapture) {
   remember.hidden = true;
   const defer = btn("先存原句，稍后补释义", () => save({ deferMeaning: true }));
   buttons.append(
+    btn("收录到拾页", save, "primary"),
+    btn("听发音", () => readAloud(selection().text), "ink-tool"),
+    explain,
+  );
+  secondary.append(
     reading, remember,
     reveal,
-    explain,
-    btn("收录", save, "primary"),
     defer,
     btn("先收藏", () => save({saveForLater:true})),
     ...(clip.type === "web" ? [btn("记录重遇", showReencounters)] : []),
@@ -557,17 +569,18 @@ export async function openOverlay(chosen, initialCapture) {
         await media.play();
       }),
     );
-  card.append(answer, buttons, status, changes, more);
+  card.append(answer, tools, buttons, edit, status, changes, more);
   function resetTerm(delay = 0, skipLookup = false) {
     revision++;
     knownSenses = undefined;
     capture.reset();
     clearTimeout(lookupTimer);
-    inspection = undefined;
     manual.value = "";
     defer.hidden = false;
     aided = false;
+    automatic = manuallyEdited = false;
     answer.textContent = "";
+    tools.replaceChildren();
     remember.hidden = true;
     compare.hidden = true;
     reading.hidden = true; reading.value = "";
@@ -575,6 +588,7 @@ export async function openOverlay(chosen, initialCapture) {
     oldContexts.replaceChildren();
     status.textContent = "正在查找…";
     const t = input.value.trim();
+    if (!selectingParts) highlightTerm(original,clip.context,t);
     category.value = kindFor(t);
     if (t === clip.text && chosen?.meaning) {
       setMeaning(chosen.meaning, chosen.target ? "FluentRead 划词浮窗" : "已保留当前释义。");
@@ -592,8 +606,7 @@ export async function openOverlay(chosen, initialCapture) {
     lookupTimer = undefined;
     if (!host.isConnected) return;
     const v = revision;
-    inspection = loadMeaning(v);
-    void inspection.catch((error) => {
+    void loadMeaning(v).catch((error) => {
       if (v === revision && host.isConnected && !aided)
         status.textContent = error.message;
     });
@@ -603,8 +616,8 @@ export async function openOverlay(chosen, initialCapture) {
     if (clip.pageTranslation) {
       used();
       if (input.value.trim() === clip.context) setMeaning(clip.pageTranslation.value, "核对插件译文后即可收录。");
-      else status.textContent = "收录时会查所选词句的释义，段落译文会一起保存。";
-      return;
+      if (input.value.trim() === clip.context) return;
+      aided = false;
     }
     const state = await query("probe");
     if (v !== revision || aided) return;
@@ -612,34 +625,37 @@ export async function openOverlay(chosen, initialCapture) {
     compare.hidden = !state.hasHistory;
     if (knownSenses) {
       status.textContent = "以前收录过这个写法。可记录本次重遇，或按需展开帮助。";
-      return;
     }
-    if (state.tryNew) {
+    if (!knownSenses && state.tryNew) {
       reading.hidden = false;
       remember.hidden = false;
       remember.textContent = "记录这次独立理解";
       status.textContent = "你练过这个表达。先根据新原句写出意思；需要时再看词义。";
-      return;
     }
-    if (state.known) {
+    if (!knownSenses && state.known && !state.tryNew) {
       remember.hidden = false;
       status.textContent =
         state.step >= 2
           ? "这个表达已隔次记得。试着按这一次的语境理解。"
           : "以前学过相同写法。先回想，意思可能随语境改变。";
-      return;
     }
     const hit = await query("meaning");
     if (v !== revision || aided) return;
-    if (hit) setMeaning(hit.meaning, hit.from);
-    else status.textContent = "可以请 AI 解释，或写下自己的意思。";
-    return true;
+    if (hit) {
+      used();
+      setMeaning(hit.meaning, hit.from, hit);
+      if (hit.senseId) void requestHere("meaning-exposure",{id:hit.senseId,at:Date.now(),translation:hit.meaning}).catch(() => {});
+    } else if (!knownSenses && !state.tryNew && !state.known)
+      status.textContent = "离线词典未找到，可直接收录或填写释义。";
   }
   input.oninput = () => resetTerm(180);
   manual.oninput = () => {
     revision++;
+    manuallyEdited = true;
+    automatic = false;
     used();
     capture.reset();
+    answer.textContent = manual.value.trim();
     defer.hidden = !!manual.value.trim();
   };
   category.onchange = capture.reset;

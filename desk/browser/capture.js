@@ -8,6 +8,7 @@ const receipts = new Map([
 export function captureReceipt(result) {
   const receipt = receipts.get(result?.state);
   if (receipt && typeof result.id === "string" && result.id.trim()) {
+    if (result.autoMerged) return `已并入已有义项（${result.mergedTranslation}）`;
     if (result.savedForLater && result.state === "created") return "已先收藏，可在表达库主动加入日课。";
     if (result.savedForLater && result.state === "encounter") return result.due > 0
       ? `已收藏新出处。原到期日 ${new Date(result.due).toLocaleDateString("zh-CN")}。`
@@ -22,6 +23,51 @@ export function captureReceipt(result) {
 export function captureMeaning(meaning, independent = false) {
   const translation = independent ? "" : meaning?.trim() || "";
   return translation || independent ? {translation} : {translation, deferMeaning:true};
+}
+
+export function highlightTerm(node, context, term) {
+  const start = term ? context.indexOf(term) : -1;
+  if (start < 0) { node.textContent = context; return; }
+  const mark = document.createElement("mark");
+  mark.textContent = term;
+  node.replaceChildren(document.createTextNode(context.slice(0,start)),mark,
+    document.createTextNode(context.slice(start + term.length)));
+}
+
+export function meaningTools(area, hit, button, choose) {
+  area.replaceChildren();
+  if (!hit) return;
+  if (hit.senses?.length > 1) {
+    const chips = document.createElement("div");
+    chips.className = "sense-chips";
+    for (const sense of hit.senses.slice(0,6)) {
+      const chip = button(sense,() => {
+        choose(sense);
+        for (const item of chips.children) item.setAttribute("aria-pressed",String(item === chip));
+      },"ink-tool");
+      chip.setAttribute("aria-pressed","false");
+      chips.append(chip);
+    }
+    area.append(chips);
+  }
+  if (hit.fullMeaning) {
+    const full = document.createElement("details"), label = document.createElement("summary"), text = document.createElement("p");
+    full.className = "dictionary-full";
+    label.textContent = "完整词典";
+    text.textContent = hit.fullMeaning;
+    full.append(label,text);
+    area.append(full);
+  }
+}
+
+export function readAloud(text) {
+  if (!globalThis.speechSynthesis || !globalThis.SpeechSynthesisUtterance) throw Error("这个浏览器没有提供语音。");
+  const speech = new SpeechSynthesisUtterance(text);
+  speech.lang = "en-US";
+  const voice = speechSynthesis.getVoices().find(voice => voice.localService && /^en(?:-|$)/i.test(voice.lang));
+  if (voice) speech.voice = voice;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(speech);
 }
 
 const encounterId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2,"0")).join("");
@@ -44,7 +90,15 @@ export function captureActions({ area, button, send, message, onSaved, onMissing
   function showResult(result, payload) {
     const receipt = captureReceipt(result);
     if (receipt) {
-      area.replaceChildren(...(onEdit ? [button(result.state === "pending" ? "补释义或场景" : "修改释义或补场景", () => onEdit(result,payload))] : []));
+      const actions = onEdit ? [button(result.state === "pending" ? "补释义或场景" : "修改释义或补场景", () => onEdit(result,payload))] : [];
+      if (result.autoMerged) actions.unshift(button("拆成新义项",async () => {
+        const split = await send("capture-split",{...payload,id:result.id,attachedAt:result.attachedAt,
+          translation:payload.automaticMeaning || payload.translation === result.mergedTranslation ? "" : payload.translation});
+        if (!split?.targetId) throw Error("桌面未确认义项已拆分。");
+        area.replaceChildren();
+        message("已拆出新义项，可在表达库核对释义。");
+      },"ink-tool"));
+      area.replaceChildren(...actions);
       message(receipt);
       onSaved?.();
       return;
@@ -55,7 +109,7 @@ export function captureActions({ area, button, send, message, onSaved, onMissing
       const example = document.createElement("p");
       example.textContent = `${translation} · ${context}`;
       const name = text && text.toLowerCase() !== payload.text.toLowerCase() ? `收录到 ${text} · ${translation}` : "补到这个义项";
-      choice.append(example, button(name, () => save({ ...payload, senseId: id })));
+      choice.append(example, button(name, () => save({ ...payload, senseId: id, deferMeaning:false, lookupMissing:false })));
       if (canReencounter) choice.append(...assessmentButtons(id,payload));
       return choice;
     });

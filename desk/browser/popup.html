@@ -122,7 +122,15 @@
       details { margin-top: 8px; }
       summary { cursor: pointer; }
       p { margin: 8px 0; }
-      #answer { white-space: pre-line; }
+      .meaning-line { font-weight: 700; white-space: pre-line; }
+      .ink-tool { background: transparent; border-color: transparent; box-shadow: none; color: var(--berry); }
+      .sense-chips .ink-tool { background: #FFF9FB; border-color: #DFB0C1; }
+      .sense-chips [aria-pressed="true"] { background: var(--accent-soft); border-color: var(--berry); }
+      .dictionary-full { color: var(--muted); font-size: 12px; }
+      .dictionary-full p { white-space: pre-wrap; }
+      mark { background: var(--highlight); color: var(--ink); padding-inline: 2px; }
+      #capture-more, #popup-tools-panel { border-top: 1px dashed var(--rule); padding-top: 8px; }
+      input[type="checkbox"] { display: inline-block; width: auto; margin-right: 6px; }
       #source { overflow-wrap: anywhere; }
       @media (prefers-contrast: more) {
         :root { --primary-fill: var(--primary-hover); }
@@ -131,56 +139,66 @@
   </head>
   <body>
     <h1>拾页</h1>
-    <p class="muted"><span id="shortcut-hint"></span>右键选区也可原位学习，Esc 关闭。</p>
+    <p id="source" class="muted"></p>
+    <div id="study" hidden>
+      <blockquote id="context" lang="en"></blockquote>
+      <p id="page-translation" hidden></p>
+      <p id="answer" class="meaning-line"></p>
+      <div id="meaning-tools"></div>
+      <div class="capture-buttons">
+        <button class="primary" id="save">收录到拾页</button>
+        <button class="ink-tool" id="speak">听发音</button>
+        <button class="ink-tool" id="explain">AI 语境解释</button>
+      </div>
+      <details id="edit-meaning">
+        <summary>改释义</summary>
+        <label>我的释义<textarea id="meaning" maxlength="12000"></textarea></label>
+      </details>
+      <div id="capture-actions"></div>
+      <details id="capture-more">
+        <summary>更多选项</summary>
+        <label>想学的词、表达或句式<input id="term" maxlength="600" /></label>
+        <p id="known" class="muted"></p>
+        <input id="reading" maxlength="500" placeholder="它在这个新语境中的意思" aria-label="独立回想的意思" hidden />
+        <label>收录为<select id="kind">
+          <option>词汇</option>
+          <option>表达</option>
+          <option>句式</option>
+        </select></label>
+        <div class="study-tools">
+          <button id="save-for-later">先收藏</button>
+          <button id="defer" hidden>先存原句，稍后补释义</button>
+          <button id="reencounter" hidden>记录重遇</button>
+          <button id="independent" hidden>我看懂了 · 记下重遇</button>
+          <button id="lookup">重新查词义</button>
+          <button id="translate">翻译整句</button>
+          <button id="file">保存片段文件</button>
+        </div>
+      </details>
+    </div>
+    <p id="status" role="status"></p>
+    <details id="popup-tools-panel">
+      <summary>浏览器助手设置</summary>
+      <p class="muted"><span id="shortcut-hint"></span>右键选区也可原位学习，Esc 关闭。</p>
+      <div class="popup-tools">
+        <button id="here">在原页面打开学习卡</button>
+        <button id="shortcut">设置快捷键</button>
+        <button id="again">重新取句</button>
+      </div>
     <label>译文来源<select id="provider">
       <option value="folio">拾页 · 词典与 AI</option>
       <option value="next">双语阅读 Next · 网页双语段落</option>
       <option value="fluentread">流畅阅读 FluentRead · 网页双语段落</option>
     </select></label>
-    <p id="source" class="muted"></p>
-    <div id="study" hidden>
-      <blockquote id="context" lang="en"></blockquote>
-      <p id="page-translation" hidden></p>
-      <label>想学的词、表达或句式<input id="term" maxlength="600" /></label
-      ><small>可以在上方原句里划选，也可以直接修改。</small>
-      <p id="known"></p>
-      <input id="reading" maxlength="500" placeholder="它在这个新语境中的意思" aria-label="独立回想的意思" hidden />
-      <div class="study-tools">
-        <button id="reencounter" hidden>记录重遇</button
-        ><button id="independent" hidden>我看懂了 · 记下重遇</button
-        ><button id="lookup">看词义</button
-        ><button id="explain">AI 解释用法</button
-        ><button id="translate">翻译整句</button>
-      </div>
-      <p id="answer"></p>
-      <label
-        >我的释义<textarea id="meaning" maxlength="12000"></textarea>
-      </label>
-      <label>收录为<select id="kind">
-          <option>词汇</option>
-          <option>表达</option>
-          <option>句式</option>
-        </select></label>
-      <div class="capture-buttons">
-        <button class="primary" id="save">收进学习库</button>
-        <button id="save-for-later">先收藏</button>
-        <button id="defer" hidden>先存原句，稍后补释义</button>
-      </div>
-      <button id="file">保存片段文件</button>
-      <div id="capture-actions"></div>
-    </div>
-    <p id="status" role="status"></p>
-    <div class="popup-tools">
-      <button id="here">在原页面打开学习卡</button>
-      <button id="shortcut">设置快捷键</button>
-    </div>
+      <label><input type="checkbox" id="selection-bubble" disabled />普通网页划词显示粉色小浮标（未用 FluentRead 时推荐开启）</label>
+      <p id="bubble-status" role="status"></p>
     <details id="fluentread-settings">
       <summary>FluentRead 浮窗收录</summary>
       <p>允许在普通网页的 FluentRead 划词浮窗里显示「收录到拾页」。点击收录时，词句和释义会发送到本机学习库。</p>
       <button id="fluentread-toggle" disabled>正在检查权限…</button>
       <p id="fluentread-status" role="status"></p>
     </details>
-    <button id="again">重新取句</button>
+    </details>
     <details id="pairing">
       <summary>连接桌面学习库</summary>
       <p id="connection-status" role="status"></p>

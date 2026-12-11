@@ -57,6 +57,7 @@ async function page({ sendMessage, source = () => "folio" }) {
 
   const document = {
     createElement: (tag) => new Element(tag),
+    createTextNode: (textContent) => Object.assign(new Element("#text"),{textContent}),
     documentElement: new Element("html"),
     addEventListener(type, callback) { listeners.set(type, callback); },
     removeEventListener(type) { listeners.delete(type); },
@@ -312,7 +313,8 @@ test("a FluentRead capture without a definition saves the sentence as pending in
   ui.select(ui.source("It has a glumph for the future.","glumph"));
   ui.open("glumph");
   assert.match(await ui.save(),/^已暂存，待补释义/);
-  assert.deepEqual(ui.messages.map(message=>message.route),["meaning","save"]);
+  assert.deepEqual(ui.messages.map(message=>message.route),["save"]);
+  assert.equal(ui.messages[0].clip.lookupMissing,true);
   assert.equal((await store.read()).records[0].pendingMeaning,true);
   assert.equal(ui.previews.length,0);
 });
@@ -365,11 +367,17 @@ test("the in-page save uses the selected term's meaning with or without a suppli
     set: async (next) => { saved = structuredClone(next); },
   }, true);
   const pending = new Map();
+  const requests = [];
+  const dictionary = {luggage:"行李",shelter:"庇护所"};
   let source = "folio";
   const overlay = await page({ source: () => source, async sendMessage({ route, clip }) {
     if (route === "probe") return { result: { known: false, hasHistory: false } };
     if (route === "meaning") return new Promise((resolve) => pending.set(clip.text, resolve));
-    if (route === "save") return { result: await store.capture(clip) };
+    if (route === "save") {
+      requests.push(clip);
+      const meaning = clip.lookupMissing && dictionary[clip.text];
+      return { result:await store.capture(meaning ? {...clip,translation:meaning,deferMeaning:false} : clip) };
+    }
     throw Error(`Unexpected route ${route}`);
   } });
   await overlay.open({
@@ -379,21 +387,22 @@ test("the in-page save uses the selected term's meaning with or without a suppli
     },
   });
   await setImmediate();
-  const save = overlay.button("收录");
+  const save = overlay.button("收录到拾页");
   const term = overlay.find((el) => el.tag === "input");
   const clickSave = () => save.onclick({ isTrusted: true });
 
-  const first = clickSave();
+  assert.ok(pending.has("shelter"), "the meaning preview starts without a click");
   pending.get("shelter")({ result: { meaning: "庇护所", from: "离线词典" } });
-  await first;
+  await setImmediate();
+  await clickSave();
+  assert.equal(requests[0].translation,"庇护所");
   assert.equal((await store.read()).records[0]?.translation, "庇护所");
 
   term.value = "food";
   term.oninput();
-  const second = clickSave();
-  await setImmediate();
-  pending.get("food")({ result: null });
-  await second;
+  await clickSave();
+  assert.equal(requests[1].translation,"");
+  assert.equal(requests[1].lookupMissing,true);
   const records = (await store.read()).records;
   const deferred = records.find(record => record.text === "food");
   assert.equal(records.length, 2);
@@ -412,12 +421,13 @@ test("the in-page save uses the selected term's meaning with or without a suppli
       type: "web", title: "Fixture", url: "https://example.test/",
     },
   });
-  const fluentSave = overlay.button("收录");
-  const third = fluentSave.onclick({ isTrusted: true });
+  const fluentSave = overlay.button("收录到拾页");
   await setImmediate();
-  assert.ok(pending.has("luggage"), "clicking save with a paragraph translation should look up the selected word");
+  assert.ok(pending.has("luggage"), "a paragraph translation still permits a preview of the selected word");
+  await fluentSave.onclick({ isTrusted: true });
+  assert.equal(requests.at(-1).lookupMissing,true);
+  assert.equal(requests.at(-1).translation,"");
   pending.get("luggage")({ result: { meaning: "行李", from: "离线词典" } });
-  await third;
   const entry = (await store.read()).records.find((row) => row.text === "luggage");
   assert.equal(entry?.translation, "行李");
   assert.deepEqual(entry?.pageTranslation, pageTranslation);
@@ -491,7 +501,7 @@ test("a sense decision without a write offers the previous context and submits o
       : { state: "choose", senses: [{ id: "old-sense", translation: "锻炼", context: "We work out on Fridays." }] } };
   } });
   await overlay.open({ clip: lessonClip, meaning: "健身" });
-  await click(overlay.button("收录"));
+  await click(overlay.button("收录到拾页"));
   assert.equal(requests.length, 1);
   assert.doesNotMatch(overlay.status(), /已收录|已保存|已在/);
   assert.ok(overlay.find((el) => el.textContent?.includes("We work out on Fridays.")));
@@ -512,7 +522,7 @@ test("a failed capture keeps the selection for retry and independent file export
     return new Promise((resolve) => { acknowledge = resolve; });
   } });
   await overlay.open({ clip: lessonClip, meaning: "锻炼" });
-  await click(overlay.button("收录"));
+  await click(overlay.button("收录到拾页"));
   assert.match(overlay.status(), /尚未确认收录.*未连接/);
   overlay.outside();
   assert.ok(overlay.isOpen(), "clicking back into the page should keep an offline capture available");
@@ -539,6 +549,7 @@ test("explicitly creating a new sense uses the user's independent reading as its
   const requests = [];
   const overlay = await page({ async sendMessage({ route, clip }) {
     if (route === "probe") return { result: { known: true, tryNew: true, hasHistory: true } };
+    if (route === "meaning") return {result:null};
     assert.equal(route, "save");
     requests.push(clip);
     return { result: clip.senseId
@@ -572,12 +583,12 @@ test("a late dictionary response cannot save a gloss after the user chose to def
   } });
   await overlay.open({ clip: lessonClip });
   await setImmediate();
-  const waiting = click(overlay.button("收录"));
   await click(overlay.button("先存原句，稍后补释义"));
   meaning({ result: { meaning: "锻炼", from: "离线词典" } });
-  await waiting;
+  await setImmediate();
   assert.equal(requests.length, 1);
   assert.equal(requests[0].deferMeaning, true);
+  assert.equal(requests[0].lookupMissing, false);
   assert.match(overlay.status(), /已暂存，待补释义/);
 });
 
@@ -587,7 +598,7 @@ test("a receipt without a saved record id keeps capture unconfirmed", async () =
     return { result: { state: "created" } };
   } });
   await overlay.open({ clip: lessonClip, meaning: "锻炼" });
-  await click(overlay.button("收录"));
+  await click(overlay.button("收录到拾页"));
   assert.match(overlay.status(), /尚未确认收录/);
   assert.ok(overlay.button("重试"));
 });
@@ -598,6 +609,7 @@ test("the browser action popup hands an offline capture to the page before losin
   let closed = false;
   const document = {
     createElement: () => ({ dataset: {}, value: "", replaceChildren() {} }),
+    createTextNode: textContent => ({ textContent }),
     getElementById(id) {
       if (!elements.has(id)) elements.set(id, this.createElement());
       return elements.get(id);

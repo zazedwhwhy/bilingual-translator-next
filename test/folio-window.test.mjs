@@ -29,6 +29,7 @@ async function launch(t, args = [], {platform = "win32", login = false} = {}) {
   let loginItem;
   let workArea = { x: 0, y: 0, width: 1200, height: 800 };
   const loginCalls = [];
+  const shortcuts = new Map();
   const handlers = new Map();
   const execPath = join(folder,"Folio.exe");
   const delivered = [];
@@ -103,6 +104,15 @@ async function launch(t, args = [], {platform = "win32", login = false} = {}) {
   }
   const electron = {
     app, BrowserWindow: Window, Tray,
+    globalShortcut: {
+      register(key, callback) {
+        if (shortcuts.has(key)) return false;
+        shortcuts.set(key,callback);
+        return true;
+      },
+      unregister: key => shortcuts.delete(key),
+      unregisterAll: () => shortcuts.clear(),
+    },
     nativeImage: {createFromPath: () => ({resize: () => ({})})},
     dialog: { showMessageBox(_window, settings) {
       options = settings;
@@ -125,7 +135,7 @@ async function launch(t, args = [], {platform = "win32", login = false} = {}) {
     fetch: async () => { throw new Error("Unexpected network request"); },
   });
   await ready;
-  return {app,window,delivered,loginCalls,execPath,folder,
+  return {app,window,delivered,loginCalls,execPath,folder,shortcuts,
     changeWorkArea(bounds) { workArea = bounds; electron.screen.emit("display-metrics-changed"); },
     get tray() {return tray;},get exited() {return exited;},
     get options() {return options;},respond(value) {respond(value);},study(cmd,data) {
@@ -133,6 +143,26 @@ async function launch(t, args = [], {platform = "win32", login = false} = {}) {
       return handlers.get("folio:study")({sender,senderFrame:sender.mainFrame},cmd,data);
     }};
 }
+
+test("the global clipboard shortcut opens the capture card and keeps its original binding on conflict", async t => {
+  const session = await launch(t);
+  const key = "CommandOrControl+Shift+D";
+  session.shortcuts.get(key)();
+  assert.equal(session.window.visible,true);
+  assert.equal(session.delivered.at(-1),"folio:quick-capture");
+  session.shortcuts.set("Control+Shift+E", () => {});
+  const conflict = await session.study("captureOptions",{enabled:true,refine:false,shortcut:"Control+Shift+E"});
+  assert.match(conflict.warning,/已被/);
+  assert.equal(conflict.shortcut,key);
+  assert.ok(session.shortcuts.has(key));
+  await session.study("captureOptions",{enabled:false,refine:false,shortcut:key});
+  assert.ok(!session.shortcuts.has(key));
+  const written = JSON.parse(await readFile(join(session.folder,"capture-settings.json"),"utf8"));
+  assert.equal(written.enabled,false);
+  assert.equal(written.refine,false);
+  session.app.quit();
+  assert.equal(session.shortcuts.size,0);
+});
 
 test("closing Folio can cancel, hide to the tray, reopen, or quit", async (t) => {
   const session = await launch(t);

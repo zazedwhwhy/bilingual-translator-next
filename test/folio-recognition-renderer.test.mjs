@@ -71,6 +71,7 @@ async function open(db, persisted, judge, now = () => studyAt) {
       switch (command) {
         case "read": return db.read();
         case "linkStatus": return Promise.resolve(null);
+        case "captureNotes": case "captureBatch": return Promise.resolve(null);
         case "windowMode": case "linkError": return Promise.resolve(undefined);
         case "meaningPreferences": return db.configure({meaningMode:data.mode});
         case "showPrompt": return db.showPrompt(data,now());

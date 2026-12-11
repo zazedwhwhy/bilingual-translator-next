@@ -5,10 +5,11 @@ export function ipcErrorMessage(error:unknown) {
 
 export type Provider = "deepseek" | "openai";
 export type StartupStatus = {available: boolean; enabled: boolean};
+export type MeaningPreview = { meaning: string; base?: string; senses?: string[]; fullMeaning?: string; from?: string; senseId?: string };
 export type Connection = { provider: Provider; model: string; secret: string };
 export type Query = {
   surface?: "interface";
-  kind: "paragraph" | "expression";
+  kind: "paragraph" | "expression" | "captureMeaning" | "captureExample";
   text: string;
   context: string;
 };
@@ -17,7 +18,8 @@ export interface Bridge {
   study(command: string, payload?: unknown): Promise<any>;
   changes(listener: () => void): void;
   startDaily(listener: () => void): void;
-  lookup(text: string): Promise<{ base: string; meaning: string } | null>;
+  quickCapture(listener: () => void): void;
+  lookup(text: string): Promise<(MeaningPreview & {base: string}) | null>;
   connect(c: Connection): Promise<void>;
   status(): Promise<{ provider: Provider; model: string } | null>;
   disconnect(): Promise<void>;

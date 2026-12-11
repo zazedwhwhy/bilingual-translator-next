@@ -2,12 +2,14 @@ import { DesktopUnavailable, localRequest } from "./rpc.js";
 import { sourceLink, videoStamp, translationLabel } from "./src/learning/encounter.js";
 import { collectEncounter, downloadEncounter } from "./src/ui/folio-export.js";
 import { fluentReadPermission } from "./fluentread-permissions.js";
-import { captureActions, captureMeaning } from "./capture.js";
+import { captureActions, captureMeaning, highlightTerm, meaningTools, readAloud } from "./capture.js";
 import { kindFor } from "./here.js";
 const $ = (id) => document.getElementById(id);
 let clip = null,
   token = "",
   assisted = false,
+  automatic = false,
+  manuallyEdited = false,
   revision = 0, acquisition = 0;
 async function send(route, data) {
   if (!token) $("pairing").open = true;
@@ -30,10 +32,11 @@ function bind(b, fn) {
   };
 }
 const click = (id, fn) => bind($(id), fn);
-function button(label, fn) {
+function button(label, fn, cls = "") {
   const b = document.createElement("button");
   b.type = "button";
   b.textContent = label;
+  if (cls) b.className = cls;
   bind(b, fn);
   return b;
 }
@@ -48,6 +51,7 @@ const capture = captureActions({
     $("defer").hidden = true;
   },
   onMissingMeaning: () => {
+    $("edit-meaning").open = true;
     $("meaning").focus();
     message("请填写新义项在原句中的意思，再收录。");
   },
@@ -70,22 +74,33 @@ function payload() {
 function resetTerm() {
   revision++;
   capture.reset();
-  assisted = !!clip?.pageTranslation;
+  automatic = manuallyEdited = false;
   $("independent").hidden = true;
   $("reading").hidden = true; $("reading").value = "";
   $("answer").textContent = "";
+  $("meaning-tools").replaceChildren();
   $("meaning").value = "";
   $("known").textContent = "";
   const t = $("term").value.trim();
-  if (clip?.pageTranslation && t === clip.context) $("meaning").value = clip.pageTranslation.value;
+  assisted = !!clip?.pageTranslation && t === clip.context;
+  if (clip) highlightTerm($("context"),clip.context,t);
+  if (assisted) $("answer").textContent = $("meaning").value = clip.pageTranslation.value;
   $("kind").value = kindFor(t);
   showDefer();
 }
 async function probe() {
   const v = revision;
   if (assisted || !token || !clip || !$("term").value.trim()) return;
-  const state = await send("probe", payload());
+  const selected = payload();
+  const [state, hit] = await Promise.all([send("probe",selected),send("meaning",selected).catch(() => null)]);
   if (v !== revision || assisted) return;
+  if (hit?.meaning) {
+    showMeaning(hit);
+    if (hit.senseId) void send("meaning-exposure",{id:hit.senseId,at:Date.now(),translation:hit.meaning}).catch(() => {});
+    if (state.reencounterSenses?.length) $("known").textContent = "以前收录过这个写法，可记录这次重遇。";
+    return;
+  }
+  $("answer").textContent = "离线词典未找到，可直接收录或填写释义。";
   if (state.reencounterSenses?.length) {
     $("known").textContent = "以前收录过这个写法，可记录这次重遇。";
     return;
@@ -98,6 +113,20 @@ async function probe() {
       : "这个表达以前收录过。先回想它在这里的意思。"
     : "先看原句，卡住时再展开帮助。";
   $("independent").hidden = !state.known && !state.tryNew;
+}
+function showMeaning(hit) {
+  automatic = !!hit?.base;
+  $("meaning").value = hit?.meaning || "";
+  $("answer").textContent = hit?.meaning || "离线词典未找到，可直接收录或填写释义。";
+  meaningTools($("meaning-tools"),hit,button,sense => {
+    revision++;
+    manuallyEdited = true;
+    automatic = false;
+    $("meaning").value = $("answer").textContent = sense;
+    capture.reset();
+    showDefer();
+  });
+  showDefer();
 }
 async function acquire() {
   const attempt = ++acquisition;
@@ -154,6 +183,9 @@ $("term").oninput = () => {
 $("meaning").oninput = () => {
   revision++;
   assisted = true;
+  manuallyEdited = true;
+  automatic = false;
+  $("answer").textContent = $("meaning").value.trim();
   $("reading").hidden = true;
   $("independent").hidden = true;
   capture.reset();
@@ -168,7 +200,7 @@ for (const [id, route] of [
 ]) {
   click(id, async () => {
     const p = payload(),
-      v = revision;
+      v = ++revision;
     assisted = true;
     $("reading").hidden = true;
     $("independent").hidden = true;
@@ -177,16 +209,13 @@ for (const [id, route] of [
     if (v !== revision) return;
     message("");
     if (route === "meaning") {
-      $("answer").textContent = result
-        ? result.from
-        : "本地词典未收录这个表达。可以写下自己的理解，或请 AI 解释。";
       if (result) {
-        $("meaning").value = result.meaning;
+        showMeaning(result);
         if (result.senseId) await send("meaning-exposure",{id:result.senseId,at:Date.now(),translation:result.meaning});
-      }
+      } else showMeaning(null);
     } else if (route === "explain") {
-      $("answer").textContent = "AI 语境解释";
-      $("meaning").value = result;
+      manuallyEdited = true;
+      showMeaning({meaning:result});
     } else {
       $("answer").textContent = "整句译文 · " + result;
       if (p.text === p.context) $("meaning").value = result;
@@ -196,14 +225,9 @@ for (const [id, route] of [
   });
 }
 async function save({ independent = false, deferMeaning = false, saveForLater = false } = {}) {
-  const p = payload(), expected = revision;
-  let translation = $("meaning").value.trim();
+  const p = payload();
+  const translation = $("meaning").value.trim();
   const meaningShown = !independent && !!translation;
-  if (!independent && !deferMeaning && !translation) {
-    message("正在查找释义…");
-    try { translation = (await send("meaning",p))?.meaning; } catch { /* Capture can still save the original. */ }
-    if (revision !== expected) return;
-  }
   const reading = independent && !$("reading").hidden ? $("reading").value.trim() : "";
   if (independent && !$("reading").hidden && !reading) throw Error("请先写下你对当前用法的理解。");
   assisted = true;
@@ -213,11 +237,16 @@ async function save({ independent = false, deferMeaning = false, saveForLater = 
     ...captureMeaning(deferMeaning ? "" : translation,independent),
     independent,
     meaningShown,
+    smartMerge:!independent && !deferMeaning,
+    lookupMissing:!independent && !deferMeaning && !translation && !manuallyEdited,
+    automaticMeaning:automatic && !deferMeaning,
+    refineAfterCapture:!independent && !deferMeaning && !manuallyEdited,
     kind: $("kind").value,
     ...(saveForLater ? {saveForLater:true} : {}),
   });
 }
 click("save", save);
+click("speak", () => readAloud(payload().text));
 click("save-for-later", () => save({saveForLater:true}));
 click("reencounter", async () => {
   const p = payload(), viewed = revision;
@@ -271,19 +300,33 @@ function showFluentReadState(enabled) {
   fluentReadToggle.textContent = enabled ? "停用浮窗收录" : "启用浮窗收录";
   fluentReadToggle.disabled = false;
 }
+const bubbleToggle = $("selection-bubble"), bubbleStatus = $("bubble-status");
+const settingsKeys = ["folioFluentReadPreference", "folioFluentReadEnabled", "folioSelectionBubble"];
+
+async function changeWebsiteSetting(key, enabled) {
+  if (enabled && !await chrome.permissions.request(fluentReadPermission)) throw Error("尚未授权网页访问。");
+  await chrome.storage.local.set({[key]:enabled});
+  const settings = await chrome.storage.local.get(settingsKeys);
+  if (!(settings.folioFluentReadPreference ?? settings.folioFluentReadEnabled) && !settings.folioSelectionBubble)
+    await chrome.permissions.remove(fluentReadPermission);
+  const result = await chrome.runtime.sendMessage({channel:"folio-fluentread-settings"});
+  if (!result || result.error) throw Error(result?.error || "无法更新划词设置。");
+  showFluentReadState(result.enabled);
+  bubbleToggle.checked = result.bubble;
+  if (enabled) {
+    const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
+    const file = key === "folioSelectionBubble" ? "selection-bubble.js" : "fluentread.js";
+    if (tab?.id && /^https?:/.test(tab.url || ""))
+      await chrome.scripting.executeScript({target:{tabId:tab.id},files:[file]}).catch(() => {});
+  }
+  return result;
+}
+
 fluentReadToggle.onclick = async () => {
   fluentReadToggle.disabled = true;
   try {
-    if (fluentReadToggle.dataset.enabled === "true") {
-      await chrome.permissions.remove(fluentReadPermission);
-    } else if (!await chrome.permissions.request(fluentReadPermission)) {
-      fluentReadStatus.textContent = "尚未授权网页访问。";
-      return;
-    }
-    const result = await chrome.runtime.sendMessage({ channel: "folio-fluentread-settings" });
-    if (!result || result.error) throw Error(result?.error || "无法更新浮窗收录设置。");
-    showFluentReadState(result.enabled);
-    fluentReadStatus.textContent = result.enabled ? "已启用。刷新已打开的网页后即可使用。" : "浮窗收录已停用。";
+    const result = await changeWebsiteSetting("folioFluentReadPreference",fluentReadToggle.dataset.enabled !== "true");
+    fluentReadStatus.textContent = result.enabled ? "已启用浮窗收录。" : "浮窗收录已停用。";
     if (token) await checkConnection();
   } catch (error) {
     fluentReadStatus.textContent = error.message;
@@ -291,10 +334,26 @@ fluentReadToggle.onclick = async () => {
     fluentReadToggle.disabled = false;
   }
 };
-void chrome.permissions.contains(fluentReadPermission).then(showFluentReadState, (error) => {
-  fluentReadToggle.textContent = "权限检查失败";
-  fluentReadStatus.textContent = error.message;
-});
+bubbleToggle.onchange = async () => {
+  bubbleToggle.disabled = true;
+  const enabled = bubbleToggle.checked;
+  try {
+    await changeWebsiteSetting("folioSelectionBubble",enabled);
+    bubbleStatus.textContent = enabled ? "已开启。FluentRead 显示划词浮窗时将自动让位。" : "粉色小浮标已关闭。";
+  } catch (error) {
+    bubbleToggle.checked = !enabled;
+    bubbleStatus.textContent = error.message;
+  } finally { bubbleToggle.disabled = false; }
+};
+void Promise.all([chrome.permissions.contains(fluentReadPermission),chrome.storage.local.get(settingsKeys)])
+  .then(([allowed, settings]) => {
+    showFluentReadState(allowed && !!(settings.folioFluentReadPreference ?? settings.folioFluentReadEnabled));
+    bubbleToggle.checked = allowed && settings.folioSelectionBubble === true;
+    bubbleToggle.disabled = false;
+  }, error => {
+    fluentReadToggle.textContent = "权限检查失败";
+    fluentReadStatus.textContent = error.message;
+  });
 async function openPage(chosen = null, initialCapture = null) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || !/^https?:\/\//.test(tab.url || ""))
