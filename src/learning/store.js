@@ -612,16 +612,27 @@ export class LearningStore {
   warmup(input, now = Date.now()) {
     if (!this.bySense) bad("当前学习库不支持新词热身。");
     return this.mutate(({records}) => {
-      const row = todayWarmup(records,now).find(card => card.id === input.id);
+      const at = input.at ?? now;
+      if (!Number.isSafeInteger(at) || at < 0 || at > now) bad("热身时间无效。");
+      const row = todayWarmup(records,at,true).find(card => card.id === input.id && card.created <= at);
       if (!row) return {state:"refresh-question"};
       const focus = focusOf(row);
-      if (!sameSource(focus,input) || focus.translation !== input.translation) return {state:"refresh-question"};
-      if (input.issue === true) {
-        row.meaningIssues = [...(row.meaningIssues || []),{context:focus.context,url:focus.url,translation:focus.translation,at:now}];
-        return {state:"issue"};
-      }
-      row.meaningExposures = [...(row.meaningExposures || []),{at:now,question:"warmup"}];
+      if (!sameSource(focus,input) || focus.translation !== input.translation ||
+        row.meaningExposures?.some(entry => entry.question === "warmup" && entry.at === at))
+        return {state:"refresh-question"};
+      row.meaningExposures = [...(row.meaningExposures || []),{at,question:"warmup"}];
       return {state:"warmed"};
+    });
+  }
+  flagReviewIssue(input, now = Date.now()) {
+    if (!this.bySense) bad("当前学习库不支持认义题。");
+    return this.mutate(({records}) => {
+      const row = records.find(card => card.id === input.id && card.learning && !card.pendingMeaning);
+      const focus = row && focusOf(row);
+      if (!row || !sameSource(focus,input) || focus.translation !== input.translation || hasMeaningIssue(row,focus))
+        return {state:"refresh-question"};
+      row.meaningIssues = [...(row.meaningIssues || []),{context:focus.context,url:focus.url,translation:focus.translation,at:now}];
+      return {state:"issue"};
     });
   }
   async masterReview({id,token}) {

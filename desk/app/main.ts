@@ -439,10 +439,16 @@ ipcMain.handle("folio:study", async (event, cmd: string, data: any) => {
       if (!row) throw Error("这张卡已变更，请重新打开复习。");
       const focus = focusOf(row);
       if (focus.translation !== data.reference) throw Error("释义已更新，请重新打开复习。");
-      return buildMeaningChoices(row,focus.translation,records,await dictionaryMeanings(__dirname).catch(() => []));
+      const [dictionary,target] = await Promise.all([
+        dictionaryMeanings(__dirname).catch(() => []),
+        focus.context === row.text ? lookup(row.text,__dirname).catch(() => null) : null,
+      ]);
+      return buildMeaningChoices({...row,context:focus.context},focus.translation,records,dictionary,Math.random,target?.fullMeaning);
     }
     case "reviewWarmup":
       return library.warmup(data);
+    case "reviewIssue":
+      return library.flagReviewIssue(data);
     case "reviewMastery":
       return library.masterReview(data);
     case "showPrompt":

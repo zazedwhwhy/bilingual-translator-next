@@ -175,7 +175,7 @@ export function pendingFolioChecks(records, now = Date.now()) {
   }).sort((a,b) => a.course.history.at(-1).at - b.course.history.at(-1).at);
 }
 export function needsMeaningCheck(row) {
-  return isRecognition(row, stageOf(row),true) && hasMeaningIssue(row, focusOf(row));
+  return hasMeaningIssue(row, focusOf(row));
 }
 
 export function studyEntryForDate(row, date) {
@@ -189,11 +189,11 @@ export function studyEntryForDate(row, date) {
   return extra && {at:extra.at,outcome:extra.result === "solo" ? "independent" : "hint",sourceMode:extra.mode};
 }
 
-export function todayWarmup(records, now = Date.now()) {
+export function todayWarmup(records, now = Date.now(), includeSeen = false) {
   const date = localDate(now);
   return records.filter(row => row.learning && !row.pendingMeaning && !row.waitingForSource && localDate(row.created) === date &&
     !row.course?.history.length && !studyEntryForDate(row,date) && !hasMeaningIssue(row,focusOf(row)) &&
-    !row.meaningExposures?.some(entry => entry.question === "warmup" && localDate(entry.at) === date));
+    (includeSeen || !row.meaningExposures?.some(entry => entry.question === "warmup" && localDate(entry.at) === date)));
 }
 
 function dailyCandidate(row, now, bySense) {

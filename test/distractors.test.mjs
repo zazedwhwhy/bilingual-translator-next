@@ -16,3 +16,11 @@ test("clean glosses from the library are used without POS labels; offline meanin
   assert.deepEqual(new Set(buildMeaningChoices(row,"n. 港口",library,offline,() => 0)),
     new Set(["港口","仔细观察","猫","山谷"]));
 });
+
+test("a standalone word does not show its other meanings as false options", () => {
+  const bank = {...row,id:"bank.money",text:"bank",context:"bank",translation:"银行",acceptedMeanings:[]};
+  const bankOfRiver = {...bank,id:"bank.river",translation:"河岸"};
+  const entries = ["n. 河岸","n. 堤坝","n. 灯笼","adj. 寒冷","n. 花瓣"];
+  assert.deepEqual(new Set(buildMeaningChoices(bank,"银行",[bank,bankOfRiver],entries,() => 0,"n. 银行, 河岸, 堤坝")),
+    new Set(["银行","灯笼","寒冷","花瓣"]));
+});

@@ -3,6 +3,7 @@ import {test} from "node:test";
 import {startReviewSession, advanceReview} from "../desk/app/review-session.ts";
 import {afterLocalDays, focusOf, planFolioDay, stageOf, todayWarmup} from "../src/learning/course.js";
 import {LearningStore} from "../src/learning/store.js";
+import {lessonQuestion, resumeLesson, saveLessonDraft} from "../desk/app/lesson-draft.ts";
 
 test("a missed card comes back after two other cards and stops after two repeat misses", () => {
   let session = startReviewSession(["a","b","c","d"]);
@@ -59,6 +60,15 @@ test("mastering a card exits the session and a correct retry does not count as f
   assert.deepEqual(session.results.get("a"),{first:"miss",latest:"correct"});
 });
 
+test("the upgraded study flow can still open a user's existing unfinished writing draft", () => {
+  const card = {id:"rain",text:"take turns",context:"We take turns answering.",translation:"轮流",url:"",
+    learning:true,due:4000,course:{stage:"apply",history:[]},reading:{interval:7,remedial:false}};
+  const prefs = {level:"",goal:"mixed"}, draft = {answer:"We take turns cooking.",phase:"answer"};
+  const state = {drafts:{}}, date = "2026-12-11";
+  saveLessonDraft(state,date,lessonQuestion(card,prefs),draft);
+  assert.equal(resumeLesson(state,[card],date,prefs,true)?.card.id,card.id);
+});
+
 test("today's warm-up records an exposure without changing tomorrow's due date or formal progress", async () => {
   let data = {};
   const db = new LearningStore({get:async()=>data,set:async next=>{data=structuredClone(next);}},true);
@@ -73,4 +83,7 @@ test("today's warm-up records an exposure without changing tomorrow's due date o
   assert.equal(card.remembered,0);
   assert.equal(card.meaningExposures.at(-1).question,"warmup");
   assert.equal(todayWarmup([card],now+2).length,0);
+  await db.warmup({id,context:clip.context,url:"",translation:clip.translation,at:now+2},now+3);
+  await db.warmup({id,context:clip.context,url:"",translation:clip.translation,at:now+2},now+4);
+  assert.equal((await db.read()).records[0].meaningExposures.filter(entry=>entry.question==="warmup").length,2);
 });

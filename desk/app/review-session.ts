@@ -10,11 +10,11 @@ export function startReviewSession(ids: readonly string[], warmup = false): Revi
   return {queue:[...new Set(ids)].map(id => ({id,repeats:0,deferred:false})),results:new Map(),warmup};
 }
 
-export function advanceReview(session: ReviewSession, answer: ReviewAnswer | "skip" | "mastered"): ReviewSession {
+export function advanceReview(session: ReviewSession, answer: ReviewAnswer | "skip" | "mastered" | "completed"): ReviewSession {
   const [current,...queue] = session.queue;
   if (!current) return session;
   const results = new Map(session.results);
-  if (answer !== "mastered" && answer !== "skip") {
+  if (answer === "correct" || answer === "fuzzy" || answer === "miss") {
     results.set(current.id,{first:results.get(current.id)?.first ?? answer,latest:answer});
   }
   if (answer === "miss" && current.repeats < 2) {

@@ -1,7 +1,7 @@
 import { meaningKey } from "../../src/learning/recognition.js";
 import { cleanDictionaryMeaning } from "./meaning-clean.ts";
 
-type MeaningCard = {id:string; text:string; translation:string; pendingMeaning?:boolean; acceptedMeanings?:{text:string}[]};
+type MeaningCard = {id:string; text:string; context?:string; translation:string; pendingMeaning?:boolean; acceptedMeanings?:{text:string}[]};
 const reserve = ["面粉","山谷","灯笼","降温","布料","退款","轻轻地","白昼","提醒","袖口","积雪","摇摆"];
 
 export function reviewGloss(value: string) {
@@ -9,25 +9,30 @@ export function reviewGloss(value: string) {
 }
 
 function glossKeys(value: string) {
-  return [value, ...value.split(/[,，、;；\r\n]/u)].map(meaningKey).filter(Boolean);
+  return [value, ...value.replace(/\\n/g,"\n").split(/[,，、;；\r\n]/u)].map(meaningKey).filter(Boolean);
 }
 
 export function buildMeaningChoices(card: MeaningCard, reference: string, records: readonly MeaningCard[],
-  dictionaryEntries: readonly string[] | Readonly<Record<string,string>>, random = Math.random) {
+  dictionaryEntries: readonly string[] | Readonly<Record<string,string>>, random = Math.random, targetDefinition = "") {
   const correct = reviewGloss(reference);
-  const used = [reference, correct, ...(card.acceptedMeanings || []).map(entry => entry.text)].flatMap(glossKeys);
+  const sameHeading = (value:string) => value.trim().toLocaleLowerCase() === card.text.trim().toLocaleLowerCase();
+  const standalone = card.context === card.text;
+  const otherSenses = standalone ? [targetDefinition,...records.filter(entry=>sameHeading(entry.text)).map(entry=>entry.translation)] : [];
+  const used = [reference, correct, ...otherSenses, ...(card.acceptedMeanings || []).map(entry => entry.text)].flatMap(glossKeys);
   const choices = [correct];
+  const containsHan = /\p{Script=Han}/u;
+  const chinese = containsHan.test(correct);
   const conflicts = (keys: string[]) => keys.some(key => used.some(other => key.includes(other) || other.includes(key)));
   function add(raw: string, equivalents: string[] = []) {
     if (choices.length === 4) return;
     const label = reviewGloss(raw);
     const keys = [label, raw, ...equivalents].flatMap(glossKeys);
-    if (!label || !keys.length || conflicts(keys)) return;
+    if (!label || (chinese && !containsHan.test(label)) || !keys.length || conflicts(keys)) return;
     choices.push(label);
     used.push(...keys);
   }
   for (const entry of records) {
-    if (entry.id === card.id || entry.pendingMeaning) continue;
+    if (entry.id === card.id || entry.pendingMeaning || (standalone && sameHeading(entry.text))) continue;
     add(entry.translation,entry.acceptedMeanings?.map(item => item.text));
     if (choices.length === 4) break;
   }

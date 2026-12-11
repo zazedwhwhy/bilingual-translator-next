@@ -9,11 +9,12 @@ export function reviewSpeech(word: string, alive: () => boolean, onError: () => 
   function play() {
     if (!synth || !alive()) return;
     cancel();
-    const english = synth.getVoices().filter(voice => /^en(?:-|$)/i.test(voice.lang));
-    const voice = english.find(voice => voice.localService) ?? english[0];
+    const english = synth.getVoices().filter(voice => voice.localService && /^en(?:-|$)/i.test(voice.lang));
+    const voice = english.find(voice=>voice.default) ?? english[0];
+    if (!voice) {onError(); return;}
     const utterance = new SpeechSynthesisUtterance(word);
-    if (voice) utterance.voice = voice;
-    utterance.lang = voice?.lang || "en-US";
+    utterance.voice = voice;
+    utterance.lang = voice.lang;
     utterance.onerror = event => {
       if (alive() && !["canceled","interrupted"].includes(event.error)) onError();
     };

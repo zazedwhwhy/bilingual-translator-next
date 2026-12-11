@@ -775,6 +775,7 @@ body.compact {
 #dialog:has(#dialog-body:is(.review-sheet,.review-complete)):focus-visible { outline: none; }
 .review-sheet > h2 { padding-bottom: 8px; border-bottom: 1px dashed var(--rule); font-size: 22px; }
 .review-sheet .lesson-body { margin: 8px 0 0; }
+.review-sheet .lesson-body:focus { outline: none; }
 .review-head, .review-tools, .memory-strength, .memory-petals {
   display: flex;
   align-items: center;

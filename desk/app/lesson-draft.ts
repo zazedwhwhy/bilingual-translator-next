@@ -79,6 +79,8 @@ export function resumeLesson(state: LessonDrafts, eligible: Card[], date: string
   const question = lessonQuestion(card,preferences,active.task,undefined,lightweight);
   if (question.key === active.key || (active.recognitionGroup && question.recognitionGroup === active.recognitionGroup))
     return {card,task:active.task};
+  if (lightweight && !active.recognitionGroup &&
+    lessonQuestion(card,preferences,active.task).key === active.key) return {card,task:active.task};
 }
 
 export function saveLessonDraft(state: LessonDrafts, date: string, question: LessonQuestion, draft: LessonDraft) {
