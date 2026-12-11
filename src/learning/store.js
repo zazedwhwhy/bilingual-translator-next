@@ -1,5 +1,5 @@
 import { sourceLink, validateEncounter, pageTranslationFields, sourceDetails } from "./encounter.js";
-import { advanceReading, afterLocalDays, courseFields, finishStep, focusOf, pendingFolioChecks, pendingWordChecks, sameEnglish, recordReturn, planDay, localDate, stageOf } from "./course.js";
+import { advanceReading, afterLocalDays, courseFields, finishStep, focusOf, pendingFolioChecks, pendingWordChecks, sameEnglish, recordReturn, planDay, localDate, stageOf, todayWarmup } from "./course.js";
 import { reminderStatus, validTime } from "./reminder.js";
 import { amendEncounter, reencounterFields } from "./reencounter.js";
 import { replayFields, finishReplay } from "./replay.js";
@@ -8,6 +8,7 @@ import { acceptedEntry, hasEquivalentDistractor, hasMeaningIssue, isRecognition,
   recognitionFields, validateMeaningResult } from "./recognition.js";
 const KEY = "englishLearningV1";
 const defaults = { enabled: false, level: "B1", preference: "practical" };
+const reviewDefaults = {meaningMode:"choice",autoSpeak:true,autoAdvance:false};
 const bad = (message) => {
   throw Object.assign(Error(message), { code: "LEARNING_INVALID" });
 };
@@ -32,12 +33,17 @@ function prefs(p) {
     !["practical", "article"].includes(p.preference)
   )
     bad("学习设置无效");
-  if (p.dailyLoad !== undefined && ![3,5,8].includes(p.dailyLoad)) bad("每日学习量无效");
+  if (p.dailyLoad !== undefined && ![3,5,8,10,15,20].includes(p.dailyLoad)) bad("每日学习量无效");
   if (p.focusGoal !== undefined && !["mixed","reading","listening"].includes(p.focusGoal)) bad("学习方向无效");
   const routine = {};
   if (p.meaningMode !== undefined) {
     if (!meaningModes.includes(p.meaningMode)) bad("认义题型无效");
     routine.meaningMode = p.meaningMode;
+  }
+  for (const [field,label] of [["autoSpeak","自动发音"],["autoAdvance","自动进入下一题"]]) {
+    if (p[field] === undefined) continue;
+    if (typeof p[field] !== "boolean") bad(label + "设置无效");
+    routine[field] = p[field];
   }
   if (p.meaningAI !== undefined) {
     if (typeof p.meaningAI !== "boolean") bad("AI 判释义设置无效");
@@ -187,7 +193,7 @@ export function validateFolioLibrary(state) {
     row.reading = {interval:({recall:0,rebuild:3,apply:7,maintain:14})[oldStage],remedial:false};
     if (row.course) row.course.stage = oldStage === "maintain" ? "maintain" : "recall";
   }
-  return { version: 2, revision:2, ...expressionComparisonFields(state), preferences: prefs(state.preferences), records,
+  return { version: 2, revision:2, ...expressionComparisonFields(state), preferences: {...reviewDefaults,...prefs(state.preferences)}, records,
     legacyRecords: state.legacyRecords.map(row => validateRow(row)) };
 }
 
@@ -251,7 +257,7 @@ function invalidateEncounters(state,row,now,source) {
 function meaningRow(records, attempt) {
   const row = records.find(c => c.id === attempt.id);
   if (!row || !row.learning || row.pendingMeaning || row.due !== attempt.due || stageOf(row) !== attempt.stage ||
-      !isRecognition(row, attempt.stage)) bad("本题进度已更新，请重新打开练习。");
+      !isRecognition(row, attempt.stage, attempt.lightweight === true)) bad("本题进度已更新，请重新打开练习。");
   return row;
 }
 
@@ -350,6 +356,7 @@ export class LearningStore {
     this.storage = storage;
     this.bySense = bySense;
     this.tail = Promise.resolve();
+    this.masteredReviews = new Map();
   }
   async read() {
     await this.tail;
@@ -357,7 +364,7 @@ export class LearningStore {
   }
   async load() {
     const d = (await this.storage.get(KEY))[KEY];
-    if (this.bySense) return d === undefined ? { version: 2, preferences: { ...defaults }, records: [], legacyRecords: [] } :
+    if (this.bySense) return d === undefined ? { version: 2, preferences: { ...defaults, ...reviewDefaults }, records: [], legacyRecords: [] } :
       validateFolioLibrary(d);
     if (d === undefined) return { version: 1, preferences: { ...defaults }, records: [] };
     if (!d || d.version !== 1 || !Array.isArray(d.records) || d.records.length > 3000)
@@ -602,6 +609,42 @@ export class LearningStore {
         row.meaningExposures.push({at:input.at,question:input.question});
     });
   }
+  warmup(input, now = Date.now()) {
+    if (!this.bySense) bad("当前学习库不支持新词热身。");
+    return this.mutate(({records}) => {
+      const row = todayWarmup(records,now).find(card => card.id === input.id);
+      if (!row) return {state:"refresh-question"};
+      const focus = focusOf(row);
+      if (!sameSource(focus,input) || focus.translation !== input.translation) return {state:"refresh-question"};
+      if (input.issue === true) {
+        row.meaningIssues = [...(row.meaningIssues || []),{context:focus.context,url:focus.url,translation:focus.translation,at:now}];
+        return {state:"issue"};
+      }
+      row.meaningExposures = [...(row.meaningExposures || []),{at:now,question:"warmup"}];
+      return {state:"warmed"};
+    });
+  }
+  async masterReview({id,token}) {
+    if (!this.bySense) bad("当前学习库不支持掌握标记。");
+    const receipt = await this.mutate(({records}) => {
+      const row = records.find(card => card.id === id && !card.pendingMeaning && !card.waitingForSource);
+      if (token !== undefined) {
+        const previous = this.masteredReviews.get(id);
+        if (!row || row.learning || previous?.token !== token || previous.snapshot !== JSON.stringify(row))
+          bad("义项状态已变更，请从表达库检查。");
+        row.learning = true;
+        return {id};
+      }
+      if (!row?.learning) bad("义项状态已变更，请重新打开练习。");
+      row.learning = false;
+      return {id,token:crypto.randomUUID(),snapshot:JSON.stringify(row)};
+    });
+    if (receipt.token) {
+      this.masteredReviews.set(id,receipt);
+      if (this.masteredReviews.size > 128) this.masteredReviews.delete(this.masteredReviews.keys().next().value);
+    } else this.masteredReviews.delete(id);
+    return {id,token:receipt.token};
+  }
   dayOption(action, now = Date.now()) {
     return this.mutate(({preferences:p,records}) => {
       const date = localDate(now);
@@ -628,7 +671,7 @@ export class LearningStore {
       const last = retryAt === undefined ? null : pendingFolioChecks([row], now)[0]?.course.history.at(-1);
       if (retryAt === undefined ? row.due > now || finished.some(c => c.id === row.id) ||
           !queue.some(c => c.id === row.id && !c.expressionTask && !c.sourceSupplement) :
-          !last || last.at !== retryAt || !isRecognition(row, last.stage)) bad("这道题已完成或今日计划已更新。");
+          !last || last.at !== retryAt || !isRecognition(row, last.stage, attempt.lightweight === true)) bad("这道题已完成或今日计划已更新。");
       if (hasMeaningIssue(row, attempt)) bad("这道题已标为待检查。");
       if (attempt.result === "issue") {
         row.meaningIssues = [...(row.meaningIssues || []), {context:attempt.context,url:attempt.url,translation:attempt.translation,at:now}];
@@ -655,8 +698,8 @@ export class LearningStore {
         last.correction = {at:now, result:corrected ? "corrected" : "deferred", meaning:result};
         return {state:"correction", corrected, due:row.due, outcome};
       }
-      result.before = {due:row.due,reading:{...row.reading}};
-      const progress = finishStep(row, {...attempt,answer:"",outcome}, now, true);
+      result.before = {due:row.due,reading:{...(row.reading || {interval:0,remedial:false})}};
+      const progress = finishStep(row, {...attempt,answer:"",outcome}, now, true, attempt.lightweight === true);
       advanceReading(row,outcome,now);
       row.course.stage = row.reading.interval >= 14 ? "maintain" : "recall";
       progress.stage = row.course.stage;

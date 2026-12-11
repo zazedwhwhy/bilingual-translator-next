@@ -1,4 +1,4 @@
-export const meaningModes = ["choice", "fill"];
+export const meaningModes = ["choice", "flashcard", "fill"];
 export const meaningResults = ["correct", "wrong", "unknown"];
 const judges = ["local", "ai", "manual"];
 const parts = /^(n|v|vi|vt|adj|adv|prep|conj|pron|num|interj)\.(?:\s*|\u3000)/i;
@@ -9,7 +9,8 @@ export function meaningKey(value) {
     .replace(/\s+/g, " ").replace(/^[。.!！?？]+|[。.!！?？]+$/gu, "").trim();
 }
 
-export function isRecognition(row, stage) {
+export function isRecognition(row, stage, lightweight = false) {
+  if (lightweight && !row.expression?.enabled) return true;
   return (stage === "recall" || stage === "maintain") &&
     (!!row.reading || (row.kind ? row.kind === "词汇" : !/\s/.test(row.text.trim())));
 }
@@ -141,15 +142,16 @@ export function recognitionHistoryFields(entry) {
 
 export function validateMeaningResult(row, attempt) {
   const {mode, result, judgedBy, assisted} = attempt;
-  const max = mode === "choice" ? 12000 : 2000;
+  const max = mode === "fill" ? 2000 : 12000;
   if (!meaningModes.includes(mode) || !meaningResults.includes(result) || !judges.includes(judgedBy) ||
       !string(attempt.answer, max) || typeof assisted !== "boolean") throw Error("认义答案格式无效。");
   const answer = attempt.answer.trim();
   if (result === "unknown" ? (answer !== "" || judgedBy !== "local") : !meaningKey(answer))
     throw Error("请先作答或选「不知道」。");
   if (mode === "choice" && judgedBy !== "local") throw Error("请选择当前题的释义选项。");
+  if (mode === "flashcard" && (judgedBy !== "local" || result === "wrong")) throw Error("请选择闪卡的记忆程度。");
   if (result !== "unknown" && judgedBy === "local") {
-    const matched = mode === "choice" ? answer === attempt.translation : matchesMeaning(row, attempt.translation, answer);
+    const matched = mode === "fill" ? matchesMeaning(row, attempt.translation, answer) : answer === attempt.translation;
     if (matched !== (result === "correct") || (mode === "fill" && !matched)) throw Error("请重新核对该释义。");
   }
   return {mode, result, judgedBy, assisted, answer, context:attempt.context, url:attempt.url, translation:attempt.translation};

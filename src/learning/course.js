@@ -171,11 +171,11 @@ export function pendingFolioChecks(records, now = Date.now()) {
   return records.filter(row => {
     const last = row.course?.history.at(-1);
     return row.learning && last && last.outcome !== "independent" && !last.correction && !last.wordCheck &&
-      localDate(last.at) === date && !(isRecognition(row,last.stage) && hasMeaningIssue(row,focusOf(row)));
+      localDate(last.at) === date && !((last.meaning || isRecognition(row,last.stage)) && hasMeaningIssue(row,focusOf(row)));
   }).sort((a,b) => a.course.history.at(-1).at - b.course.history.at(-1).at);
 }
 export function needsMeaningCheck(row) {
-  return isRecognition(row, stageOf(row)) && hasMeaningIssue(row, focusOf(row));
+  return isRecognition(row, stageOf(row),true) && hasMeaningIssue(row, focusOf(row));
 }
 
 export function studyEntryForDate(row, date) {
@@ -187,6 +187,13 @@ export function studyEntryForDate(row, date) {
   if (expression) return expression;
   const extra = row.replays?.findLast(entry => entry.planned && localDate(entry.at) === date);
   return extra && {at:extra.at,outcome:extra.result === "solo" ? "independent" : "hint",sourceMode:extra.mode};
+}
+
+export function todayWarmup(records, now = Date.now()) {
+  const date = localDate(now);
+  return records.filter(row => row.learning && !row.pendingMeaning && !row.waitingForSource && localDate(row.created) === date &&
+    !row.course?.history.length && !studyEntryForDate(row,date) && !hasMeaningIssue(row,focusOf(row)) &&
+    !row.meaningExposures?.some(entry => entry.question === "warmup" && localDate(entry.at) === date));
 }
 
 function dailyCandidate(row, now, bySense) {
@@ -228,6 +235,7 @@ export function planDay(records, limit, now = Date.now(), goal = "mixed", bySens
     .map(c => dailyCandidate(c,now,bySense)).filter(c => c &&
       !(c.expressionTask && c.expression.phase !== "scene" && seenSentences.has(expressionQuestion(c)?.context)));
   const date = localDate(now);
+  const groupSize = limit;
   if (preferences.groupDate === date) limit *= 1 + (preferences.extraGroups || 0);
   const onlyReview = preferences.reviewOnlyDate === date;
   const isNew = c => !c.expressionTask && !c.sourceSupplement && !c.course && !c.remembered && !c.forgotten;
@@ -256,7 +264,10 @@ export function planDay(records, limit, now = Date.now(), goal = "mixed", bySens
     reviewPriority(b,now)-reviewPriority(a,now) ||
     goalRank(a)-goalRank(b) || a.due-b.due);
   const slots = Math.max(0,limit-finished.length-(pin ? 1 : 0));
-  const queue = reviews.slice(0, slots);
+  const newQuota = bySense && groupSize >= 10 && !onlyReview ? Math.ceil(limit / 4) : 0;
+  const introductions = finished.filter(c => c.course?.history.length === 1 && c.course.history[0].stage === "recall").length;
+  const reserved = Math.min(slots,newCards.length,Math.max(0,newQuota-introductions-Number(!!pin && isNew(pin))));
+  const queue = reviews.slice(0, slots-reserved);
   // Keep the promised new card even after earlier reviews consume all but one slot.
   const introducedToday = (pin && isNew(pin)) || finished.some(c => c.course?.history.length === 1 && c.course.history[0].stage === "recall" && localDate(c.course.history[0].at) === localDate(now));
   if (!onlyReview && slots && limit > 1 && !introducedToday && queue.length === slots && newCards.length) queue.pop();
@@ -290,7 +301,7 @@ export function usesTarget(sentence, term) {
   return (" " + words + " ").includes(" " + normalize(term) + " ");
 }
 
-export function finishStep(row, attempt, now, bySense = false) {
+export function finishStep(row, attempt, now, bySense = false, recognition = false) {
   const stage = stageOf(row), focus = focusOf(row), outcome = attempt.outcome;
   if (!row.learning || row.pendingMeaning || row.due > now || !outcomes.includes(outcome) || stage !== attempt.stage ||
       row.due !== attempt.due || focus.context !== attempt.context || focus.url !== attempt.url ||
@@ -298,9 +309,9 @@ export function finishStep(row, attempt, now, bySense = false) {
     throw Error("这张卡的进度或语境已更新，请重新打开今日学习。");
   const text = (typeof attempt.answer === "string" ? attempt.answer : "").trim();
   if (text.length > 2000) throw Error("回答过长。");
-  if (stage === "rebuild" && outcome === "independent" && !sameEnglish(text,row.text))
+  if (!recognition && stage === "rebuild" && outcome === "independent" && !sameEnglish(text,row.text))
     throw Error("请先核对收录的英文写法。");
-  if (stage === "apply" && outcome !== "forgot") {
+  if (!recognition && stage === "apply" && outcome !== "forgot") {
     if ((text.match(/[a-z]+/gi) || []).length < 2 || text.length > 1600 || sameEnglish(text,focus.context))
       throw Error("请写一句用于自己生活的新英文，再对照原句。");
     if (!usesTarget(text,row.text) && attempt.variant !== true) throw Error("请核对句中使用的词形或句式。");

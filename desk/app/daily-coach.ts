@@ -16,9 +16,9 @@ export type CoachTask = {question:string; hint:string; evidence:string};
 type Preferences = {level:string; chosenLevel?:boolean; dailyLoad?:number; focusGoal?:string; meaningAI?:boolean};
 type State = {records:Card[]; preferences:Preferences};
 type TaskFile = {date:string; tasks:Record<string, CoachTask>};
-type CoachSelection = {excludeId?: string};
+type CoachSelection = {excludeId?: string; lightweight?:boolean};
 type MeaningAnswer = MeaningSource & {id:string; answer:string} &
-  ({sourceMode?:undefined; due:number; stage:Stage; retryAt?:number} | {sourceMode:ReplayMode});
+  ({sourceMode?:undefined; due:number; stage:Stage; retryAt?:number; lightweight?:boolean} | {sourceMode:ReplayMode});
 const short = (v:unknown, max:number): v is string => typeof v === "string" && !!v.trim() && v.length <= max;
 const validTask = (v:CoachTask) => v && short(v.question,240) && short(v.hint,180) && short(v.evidence,320);
 
@@ -37,7 +37,8 @@ function assignments(state:State, now:number, pinId?: string) {
   });
 }
 type Assignment = ReturnType<typeof assignments>[number];
-const needsTask = (entry: Assignment) => !entry.card.expressionTask && !entry.card.sourceSupplement && !isRecognition(entry.card, entry.material.stage);
+const needsTask = (entry: Assignment, selection?: CoachSelection) => !entry.card.expressionTask &&
+  !entry.card.sourceSupplement && !isRecognition(entry.card,entry.material.stage,selection?.lightweight === true);
 
 function remainingAssignments(state: State, now: number, selection?: CoachSelection) {
   const queue = assignments(state, now, selection?.excludeId);
@@ -104,11 +105,11 @@ export function dailyCoach(folder:string, read:()=>Promise<State>, current:()=>C
   async function preview(selection?: CoachSelection) {
     const {queue,cached,date} = await snapshot(selection), first = queue[0];
     return {date, first:first?.card, task:first ? cached.tasks[first.key] : undefined,
-      remaining:queue.length, missing:queue.filter(a=>needsTask(a) && !cached.tasks[a.key]).length};
+      remaining:queue.length, missing:queue.filter(a=>needsTask(a,selection) && !cached.tasks[a.key]).length};
   }
   async function prepare(selection?: CoachSelection) {
     const {queue,cached,date} = await snapshot(selection);
-    const missing = queue.filter(a => needsTask(a) && !cached.tasks[a.key]);
+    const missing = queue.filter(a => needsTask(a,selection) && !cached.tasks[a.key]);
     if (missing.length) {
       const connection = current();
       if (!connection) throw Error("请先在「设置 → AI 连接」填写服务和密钥，或选择本地练习。");
@@ -163,7 +164,8 @@ export function dailyCoach(folder:string, read:()=>Promise<State>, current:()=>C
     let source: MeaningSource | undefined;
     if (input.sourceMode === undefined) {
       if (card.learning && card.due === input.due && stageOf(card) === input.stage &&
-          (input.stage === "recall" || input.stage === "maintain")) source = focusOf(card);
+          (input.stage === "recall" || input.stage === "maintain" ||
+            (input.lightweight === true && isRecognition(card,input.stage,true)))) source = focusOf(card);
     } else if (input.sourceMode === "read" || (input.sourceMode === "listen" && videoStamp(input.url))) {
       source = replaySamples(card).find(sourceMatches);
     }

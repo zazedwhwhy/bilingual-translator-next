@@ -1,7 +1,7 @@
 import { deck, levels, sketchPad, wordParts } from "./practice.ts";
 import { challenges, chunks, compareDictation, materials, shuffle } from "./challenges.ts";
 import type { Challenge, Material } from "./challenges.ts";
-import { learningWeek, afterLocalDays, focusOf, independentElsewhere, localDate, needsMeaningCheck, pendingFolioChecks, planFolioDay, queueReason, weekProgress, stageNames, stageOf, stages, sameEnglish, studyEntryForDate, usesTarget } from "../../src/learning/course.js";
+import { learningWeek, afterLocalDays, focusOf, independentElsewhere, localDate, needsMeaningCheck, pendingFolioChecks, planFolioDay, queueReason, weekProgress, stageNames, stageOf, stages, sameEnglish, studyEntryForDate, todayWarmup, usesTarget } from "../../src/learning/course.js";
 import { hasEquivalentDistractor, isRecognition, matchesMeaning, meaningAnswerStamp, meaningChoices, meaningKey, meaningPart } from "../../src/learning/recognition.js";
 import { defaultReminder, reminderStatus } from "../../src/learning/reminder.js";
 import type { CoachTask } from "./daily-coach.ts";
@@ -16,6 +16,9 @@ import type { ExpressionComparison } from "./model.ts";
 import { ipcErrorMessage, type Provider, type StartupStatus } from "./api.ts";
 import type { CaptureOptions } from "./capture-settings.ts";
 import type { FillProgress } from "./capture-meanings.ts";
+import {reviewGloss} from "./distractors.ts";
+import {advanceReview, startReviewSession, type ReviewAnswer, type ReviewSession} from "./review-session.ts";
+import {reviewSpeech} from "./review-speech.ts";
 import { validateEncounter, videoId, translationLabel } from "../../src/learning/encounter.js";
 import { identity } from "../../src/learning/store.js";
 import { expressionSearch } from "../../src/learning/expression.js";
@@ -81,6 +84,9 @@ function actions(...nodes: HTMLElement[]) {
   return a;
 }
 function modalStart(title: string, language?: "en") {
+  stopReviewControls?.();
+  stopReviewControls = undefined;
+  body.classList.remove("review-sheet","review-complete");
   delete body.dataset.study;
   const heading = el("h2", "", title);
   if (language) heading.lang = language;
@@ -201,6 +207,11 @@ let level = "", dailyLoad = 5, focusGoal: "mixed" | "reading" | "listening" = "m
 let weeklyTarget = 3;
 let dayPreferences: {reviewOnlyDate?:string; groupDate?:string; extraGroups?:number} = {};
 let meaningMode: MeaningMode = "fill", meaningAI = false;
+const reviewCards = window.folio.reviewCards === true;
+let autoSpeak = true, autoAdvance = false;
+let reviewSession: ReviewSession | undefined, reviewDate = "";
+let reviewUndo: {id:string; token:string; text:string; entry?:ReviewSession["queue"][number]} | undefined;
+let stopReviewControls: (()=>void) | undefined;
 let reminderPrefs: {reminderTime?:string; snoozeUntil?:number; mutedDate?:string; announcedDate?:string} = {};
 const goals = {mixed:"日常读听", reading:"独立阅读网页", listening:"听懂视频原声"};
 const today = (now = Date.now(), pinId?: string) => planFolioDay(cards, dailyLoad, now, focusGoal, pinId,dayPreferences);
@@ -213,7 +224,7 @@ function dailyResume(plan = today(), now = Date.now()) {
   const expression = resumeExpressionId(plan.queue as Card[]);
   if (expression) return {card:plan.queue.find((card:Card) => card.id === expression) as Card,task:undefined};
   const eligible = today(now,drafts.active?.cardId).queue as Card[];
-  return resumeLesson(drafts, eligible, localDate(now), lessonPreferences());
+  return resumeLesson(drafts, eligible, localDate(now), lessonPreferences(),reviewCards);
 }
 type LinkStatus = {
   desktopVersion: string;
@@ -269,7 +280,9 @@ async function refresh() {
   focusGoal = state.preferences.focusGoal || "mixed";
   weeklyTarget = state.preferences.weeklyTarget || 3;
   dayPreferences = state.preferences;
-  meaningMode = state.preferences.meaningMode || "fill";
+  meaningMode = state.preferences.meaningMode || (reviewCards ? "choice" : "fill");
+  autoSpeak = state.preferences.autoSpeak !== false;
+  autoAdvance = state.preferences.autoAdvance === true;
   meaningAI = state.preferences.meaningAI !== false;
   reminderPrefs = state.preferences;
   const plan = today();
@@ -336,6 +349,11 @@ function render() {
   if (retries) byId("mini-task").textContent = "今天有 " + retries + " 项可以按原题型回练。";
   byId("mini-review").textContent = retries ? "回练薄弱词" : dailyResume(plan) ? "继续今日学习" : "开始今日学习";
   byId<HTMLButtonElement>("mini-review").disabled = !count && !retries;
+  const warmCount = reviewCards ? todayWarmup(cards).length : 0, warm = byId("mini-warmup");
+  if (warm) {
+    warm.hidden = !warmCount;
+    warm.textContent = warmCount ? warmupText(warmCount) : "";
+  }
   document
     .querySelectorAll<HTMLButtonElement>("[data-page]")
     .forEach((b) => b.classList.toggle("active", b.dataset.page === page));
@@ -385,10 +403,9 @@ function home() {
     await service("dayOption", onlyReview ? "mixed" : "review");
     await refresh();
   },"minor"));
-  const groups = dayPreferences.groupDate === localDate(now) ? dayPreferences.extraGroups || 0 : 0;
-  if (plan.finished.length >= dailyLoad * (groups + 1) &&
-      planFolioDay(cards,dailyLoad,now,focusGoal,undefined,{...dayPreferences,groupDate:localDate(now),extraGroups:groups+1}).queue.length)
-    paper.append(action("追加一组",async () => {await service("dayOption","more"); await refresh(); startDaily();}));
+  const warm = reviewCards ? todayWarmup(cards,now).length : 0;
+  if (warm) paper.append(action(warmupText(warm),launchWarmup,"warmup-tag"));
+  if (canReviewMore(now)) paper.append(action("再来一组", reviewMore, "solid"));
   view.append(paper);
   if (pending) paper.append(actions(el("span", "small", "待补释义 · " + pending + " 条"), action("去补释义", () => {
     pendingOnly = true;
@@ -454,34 +471,27 @@ function home() {
     view.append(recap);
   }
 }
+function warmupText(count: number) {
+  return `今天新收了 ${count} 个词 · 趁热过一遍`;
+}
+function canReviewMore(now = Date.now()) {
+  const date = localDate(now), groups = dayPreferences.groupDate === date ? dayPreferences.extraGroups || 0 : 0;
+  return today(now).finished.length >= dailyLoad * (groups + 1) &&
+    !!planFolioDay(cards,dailyLoad,now,focusGoal,undefined,{...dayPreferences,groupDate:date,extraGroups:groups+1}).queue.length;
+}
+async function reviewMore() {
+  await service("dayOption","more");
+  await refresh();
+  reviewSession = undefined;
+  startDaily();
+}
 const outcomeNames = {independent:"独立完成", hint:"借助提示", forgot:"需要再学"};
 let displayedStudyDays: ReadonlySet<string> | undefined;
 function weeklyPanel() {
-  const week = weekProgress(cards,weeklyTarget);
   const evidence = learningWeek(cards);
-  const todayDate = localDate();
-  week.count = evidence.days.size;
-  for (const d of week.days) d.studied = evidence.days.has(d.date);
   const panel = el("section","week-panel");
   panel.append(el("h2","","本周练习 · " + evidence.count + " 次"),
-    el("p","","任选 " + weeklyTarget + " 天完成至少一条日课。已练 " + week.count + " 天。"));
-  const strip = el("div","week-days");
-  week.days.forEach((d,i) => {
-    const tile = el("span",d.studied ? "done" : "","一二三四五六日"[i]);
-    tile.setAttribute("aria-label",d.date + (d.studied ? " 已练" : " 尚无练习记录"));
-    if (d.date === todayDate) {
-      tile.setAttribute("aria-current","date");
-      if (d.studied && displayedStudyDays && !displayedStudyDays.has(d.date)) tile.classList.add("new-stamp");
-    }
-    if (d.studied) {
-      const stamp = el("span", "day-stamp", "❀");
-      stamp.setAttribute("aria-hidden", "true");
-      tile.append(stamp);
-    }
-    strip.append(tile);
-  });
-  displayedStudyDays = evidence.days;
-  panel.append(strip);
+    el("p","","任选 " + weeklyTarget + " 天完成至少一条日课。已练 " + evidence.days.size + " 天。"),weeklyStampStrip(evidence));
   for (const [label,entries] of [["至少一天后想起 · 本周首次",evidence.first],["本周仍记得",evidence.retained],
       ["在另一篇真实原文里读懂",evidence.transfers]] as const) {
     const detail = el("details");
@@ -495,8 +505,29 @@ function weeklyPanel() {
     }
     panel.append(detail);
   }
-  if (week.days[0]) panel.append(expressionReport(cards,expressionComparisons,+new Date(week.days[0].date + "T00:00:00"),Date.now(),expressionHooks()));
+  const [monday] = weekProgress(cards,weeklyTarget).days;
+  if (monday) panel.append(expressionReport(cards,expressionComparisons,+new Date(monday.date + "T00:00:00"),Date.now(),expressionHooks()));
   return panel;
+}
+function weeklyStampStrip(evidence = learningWeek(cards)) {
+  const todayDate = localDate(), strip = el("div","week-days");
+  weekProgress([],weeklyTarget).days.forEach(({date},i) => {
+    const studied = evidence.days.has(date);
+    const tile = el("span",studied ? "done" : "","一二三四五六日"[i]);
+    tile.setAttribute("aria-label",date + (studied ? " 已练" : " 尚无练习记录"));
+    if (date === todayDate) {
+      tile.setAttribute("aria-current","date");
+      if (studied && displayedStudyDays && !displayedStudyDays.has(date)) tile.classList.add("new-stamp");
+    }
+    if (studied) {
+      const stamp = el("span", "day-stamp", "❀");
+      stamp.setAttribute("aria-hidden", "true");
+      tile.append(stamp);
+    }
+    strip.append(tile);
+  });
+  displayedStudyDays = evidence.days;
+  return strip;
 }
 
 function startDaily(preferWords = false) {
@@ -505,12 +536,78 @@ function startDaily(preferWords = false) {
   const first:Card | undefined = resumed?.card ?? (preferWords ? plan.queue.find((c: Card) => deck(c) === "words") : undefined) ?? plan.queue[0];
   if (!first && pendingFolioChecks(cards).length) { correctionRound(); return; }
   if (!first) { if (modal.open) modal.close(); go("read"); return; }
+  if (reviewCards) {
+    reviewDate = localDate(now);
+    reviewSession = startReviewSession([first.id,...plan.queue.map((row:Card) => row.id)]);
+    return presentReview(resumed?.task);
+  }
   guidedLesson(first, {task: resumed?.task, date: localDate(now)});
 }
 
+function presentReview(task?: CoachTask) {
+  while (reviewSession?.queue.length) {
+    const item = reviewSession.queue[0];
+    const progress = reviewSession.results.get(item.id);
+    const retry = item.repeats > 0 && progress?.latest === "miss";
+    const scope = reviewSession.warmup || retry ? cards : today().queue as Card[];
+    const card = scope.find(row => row.id === item.id && row.learning && !row.pendingMeaning);
+    if (card) {
+      const retryAt = retry && !reviewSession.warmup ? card.course?.history.at(-1)?.at : undefined;
+      if (!retry || retryAt !== undefined || reviewSession.warmup)
+        return guidedLesson(card,{task,date:reviewDate,retryAt,inReview:true,warmup:reviewSession.warmup});
+    }
+    reviewSession = advanceReview(reviewSession,"mastered");
+    task = undefined;
+  }
+  dailySummary();
+}
+
+function nextReview(answer: ReviewAnswer | "skip" | "mastered") {
+  if (!reviewSession) return;
+  reviewSession = advanceReview(reviewSession,answer);
+  presentReview();
+}
+
+async function launchWarmup() {
+  if (byId<HTMLDialogElement>("quick-capture")?.open || (modal.open && body.dataset.study)) return;
+  await refresh();
+  const eligible: Card[] = todayWarmup(cards);
+  if (!eligible.length) return;
+  if (document.body.classList.contains("compact")) {
+    await service("windowMode","lesson");
+    document.body.classList.add("corner-lesson");
+  }
+  reviewDate = localDate();
+  reviewSession = startReviewSession(eligible.map(card => card.id),true);
+  presentReview();
+}
+
+function masteryToast() {
+  const undo = reviewUndo;
+  if (!undo) return;
+  const toast = el("div","review-toast");
+  const receipt = el("span","",`已掌握 ${undo.text}`);
+  receipt.setAttribute("role","status");
+  const revert = action("撤销",async () => {
+    await service("reviewMastery",{id:undo.id,token:undo.token});
+    reviewUndo = undefined;
+    await refresh();
+    if (reviewSession && undo.entry && !reviewSession.queue.some(item => item.id === undo.id)) {
+      const wasEmpty = !reviewSession.queue.length;
+      reviewSession.queue.splice(1,0,undo.entry);
+      if (wasEmpty && modal.open) presentReview();
+    }
+    toast.remove();
+  },"minor");
+  toast.append(receipt,revert);
+  if (body.classList.contains("review-complete")) body.append(toast);
+  else body.prepend(toast);
+}
+
 async function startAIDaily(continueImmediately = false) {
+  reviewSession = undefined;
   const resumed = dailyResume();
-  const filter = resumed ? {excludeId: resumed.card.id} : undefined;
+  const filter = {excludeId:resumed?.card.id,lightweight:reviewCards};
   modalStart("AI 日课");
   const anchor = el("div", "lesson-body", "正在读取剩余题目…");
   const local = action(resumed ? "继续当前题" : "做本地练习", startDaily);
@@ -520,6 +617,13 @@ async function startAIDaily(continueImmediately = false) {
   const begin = (session: Session) => {
     if (!alive()) return;
     if (session.date !== localDate()) throw Error("日期已变化，请重新打开 AI 日课。");
+    if (reviewCards && (resumed || session.first)) {
+      const first = (resumed?.card ?? session.first)!;
+      reviewDate = session.date;
+      reviewSession = startReviewSession([first.id,...today().queue.map((row:Card) => row.id)]);
+      presentReview(resumed?.task ?? session.task);
+      return;
+    }
     if (resumed) {
       const active = dailyResume();
       if (active?.card.id !== resumed.card.id)
@@ -574,6 +678,30 @@ function markedSentence(sentence:string, word:string) {
   return line;
 }
 
+function speakerIcon(variant: "sound" | "muted" | "play") {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns,"svg"), path = document.createElementNS(ns,"path");
+  svg.setAttribute("viewBox","0 0 24 24");
+  svg.setAttribute("aria-hidden","true");
+  path.setAttribute("d", variant === "play" ? "M9 5.5v13l10-6.5z" : variant === "muted" ?
+    "M3 10h4l5-4v12l-5-4H3z M16 10l5 5m0-5l-5 5" :
+    "M3 10h4l5-4v12l-5-4H3z M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12");
+  svg.append(path);
+  return svg;
+}
+
+function memoryStrength(interval = 0) {
+  const stages = [0,3,7,14,30];
+  const strength = el("div","memory-strength");
+  strength.setAttribute("role","img");
+  strength.setAttribute("aria-label",interval ? `记忆强度 ${interval} 天` : "记忆强度 新词");
+  const petals = el("span","memory-petals");
+  petals.setAttribute("aria-hidden","true");
+  for (const level of stages) petals.append(el("i",level <= interval ? "inked" : ""));
+  strength.append(petals,el("span","",interval ? `${interval}天` : "新词"));
+  return strength;
+}
+
 function pronunciation(container:HTMLElement, word:string) {
   const synth = window.speechSynthesis;
   const voice = synth?.getVoices().find(v => v.localService && /^en(?:-|$)/i.test(v.lang));
@@ -620,6 +748,7 @@ function correctionSummary(corrected: boolean) {
 }
 
 function dailySummary() {
+  if (reviewCards) return reviewCompletion();
   modalStart("今日学习结果");
   const now = Date.now(), {finished} = today(now) as {finished:Card[]};
   const results = finished.map(card => ({card,entry:studyEntryForDate(card,localDate(now))}));
@@ -639,6 +768,44 @@ function dailySummary() {
   body.append(buttons);
 }
 
+function reviewCompletion() {
+  const session = reviewSession, warmup = session?.warmup;
+  modalStart(warmup ? "今天的新词热身完成" : "今日学习完成");
+  body.classList.add("review-complete");
+  const finished = today().finished as Card[];
+  const results = session?.results ?? new Map(finished.map(card => {
+    const entry = studyEntryForDate(card,localDate());
+    const first = entry?.outcome === "independent" ? "correct" : entry?.outcome === "hint" ? "fuzzy" : "miss";
+    return [card.id,{first,latest:first}] as const;
+  }));
+  const first = [...results.values()].filter(result => result.first === "correct").length;
+  const correct = [...results.values()].filter(result => result.latest === "correct").length;
+  const stamp = el("div","review-stamp","❀");
+  stamp.setAttribute("aria-hidden","true");
+  body.append(stamp,el("p","review-score",`${first} / ${results.size} 首次认出`),
+    el("p","small",results.size ? `本组最终正确率 ${Math.round(correct / results.size * 100)}%` : "本组没有作答记录"));
+  if (warmup) body.append(el("p","small","热身已记录，正式复习按原计划进行。"));
+  body.append(weeklyStampStrip());
+  const eligible = cards.filter(card => results.has(card.id) && card.learning && !card.expression?.enabled);
+  if (eligible.length) {
+    const chips = el("div","review-optins");
+    for (const card of eligible) chips.append(action(card.text + " · 我想会用",async () => {
+      await service("expression",{operation:"goal",cardId:card.id,enabled:true,scene:card.expression?.scene ?? ""});
+      await refresh();
+      if (chips.isConnected && modal.open) reviewCompletion();
+    },"paper-tag"));
+    body.append(chips);
+  }
+  const controls = actions();
+  if (canReviewMore()) controls.append(action("再来一组",reviewMore,"solid"));
+  else if (today().queue.length) controls.append(action("继续今日学习",() => {reviewSession = undefined; startDaily();},"solid"));
+  const weak = pendingFolioChecks(cards).length;
+  if (!warmup && weak) controls.append(action("回练薄弱词",() => {reviewSession = undefined; correctionRound();},"minor"));
+  controls.append(action("收回便签",async () => {modal.close(); await switchWindow(true);},controls.children.length ? "outline" : "solid"));
+  body.append(controls);
+  masteryToast();
+}
+
 function lessonReason(c: Card) {
   if (c.expressionTask) return c.expression?.phase === "scene" ? "用这个搭配为自己的场景写句话。" : "从收录原句中想起目标英文。";
   if (c.sourceSupplement) return "用上次复盘卡住的原句，再练一次" + modeNames[c.sourceSupplement.mode] + "。";
@@ -651,10 +818,10 @@ function lessonReason(c: Card) {
       "你已经练过实际运用。今天再回想一次，也留意它下次在真实内容里出现。"
   }[stageOf(c) as Stage];
 }
-type LessonOptions = {task?: CoachTask; date?: string; continueWithAI?: boolean; retryAt?: number};
+type LessonOptions = {task?: CoachTask; date?: string; continueWithAI?: boolean; retryAt?: number; inReview?:boolean; warmup?:boolean};
 
 async function verifyWrittenMeaning(card: Card, source: MeaningSource, answer: string,
-    question: {sourceMode:ReplayMode} | {due:number; stage:Stage; retryAt?:number}): Promise<WrittenMeaningFeedback> {
+    question: {sourceMode:ReplayMode} | {due:number; stage:Stage; retryAt?:number; lightweight?:boolean}): Promise<WrittenMeaningFeedback> {
   const latest = cards.find(row => row.id === card.id) ?? card;
   if (matchesMeaning(latest,source.translation,answer)) return {verdict:"correct",method:"local"};
   if (!meaningAI) return {verdict:"unsure",reason:"本地未匹配，AI 判释义已关闭。可在学习设置中开启后重试。"};
@@ -701,20 +868,28 @@ function showPracticeResult(result: PracticeFeedback | undefined, status: HTMLEl
   return true;
 }
 
-function meaningLesson(c: Card, {date = localDate(), continueWithAI = false, retryAt}: LessonOptions) {
+function meaningLesson(c: Card, {date = localDate(), continueWithAI = false, retryAt, inReview, warmup}: LessonOptions) {
   const focus = focusOf(c), stage = stageOf(c) as Stage;
-  const question = lessonQuestion(c, lessonPreferences(), undefined, retryAt);
-  const saved = restoreLesson(drafts, question);
+  const question = lessonQuestion(c, lessonPreferences(), undefined, retryAt,reviewCards);
+  const transient = warmup || (inReview && retryAt !== undefined);
+  const saved = transient ? undefined : restoreLesson(drafts, question);
   const draft: LessonDraft = saved ?? {answer:"", assisted:false, hintShown:false, phase:"answer", variant:false};
   const restored = saved?.recognition;
-  const invalidChoices = restored?.mode === "choice" && hasEquivalentDistractor(c,focus.translation,restored.choices ?? []);
+  const gloss = reviewGloss(focus.translation);
+  const answerOf = (value: string) => reviewCards && value === gloss ? focus.translation : value;
+  const invalidChoices = restored?.mode === "choice" &&
+    (hasEquivalentDistractor(c,focus.translation,(restored.choices ?? []).map(answerOf)) ||
+      (reviewCards && restored.choices && new Set(restored.choices.map(reviewGloss)).size !== 4));
   function newState(mode: MeaningMode, recheck = false): RecognitionDraft {
+    if (reviewCards) return {mode,phase:"answer",recheck};
     const choices: string[] = mode === "choice" ? meaningChoices(c,focus.translation,cards) : [];
     return choices.length ? {mode:"choice",phase:"answer",choices,recheck} : {mode:"fill",phase:"answer",recheck};
   }
   const retryMode = retryAt === undefined ? undefined : c.course?.history.at(-1)?.meaning?.mode;
-  let state = restored ?? newState(c.reading?.remedial && (c.course?.history.at(-1)?.meaning?.assisted || c.course?.history.at(-1)?.meaning?.guessed) ? "fill" : retryMode ?? meaningMode);
-  if (state.mode === "choice" && (!state.choices || invalidChoices)) {
+  const preference = warmup && meaningMode === "fill" ? "choice" : meaningMode;
+  let state = restored ?? newState(!reviewCards && c.reading?.remedial &&
+    (c.course?.history.at(-1)?.meaning?.assisted || c.course?.history.at(-1)?.meaning?.guessed) ? "fill" : retryMode ?? preference);
+  if (state.mode === "choice" && (invalidChoices || (!reviewCards && !state.choices))) {
     if (state.phase === "feedback") draft.assisted = true;
     draft.answer = "";
     state = newState("choice",true);
@@ -734,20 +909,24 @@ function meaningLesson(c: Card, {date = localDate(), continueWithAI = false, ret
     }
   }
 
-  modalStart((retryAt === undefined ? "" : "当天回练 · ") + stageNames[stage]);
+  modalStart(reviewCards ? warmup ? "今日新词热身" : retryAt === undefined ? "今日复习" : "再认一次" :
+    (retryAt === undefined ? "" : "当天回练 · ") + stageNames[stage]);
   body.dataset.study = "true";
   const panel = el("div","lesson-body"), status = el("p","message"), controls = actions();
   const input = el("textarea"); input.value = draft.answer; input.maxLength = 2000;
   status.setAttribute("role","status");
-  body.append(el("p","label",focus.title || "我的摘录"), panel, status, controls);
+  if (!reviewCards) body.append(el("p","label",focus.title || "我的摘录"));
+  body.append(panel,status,controls);
   const note = c.memo?.parts || c.memo?.scene || c.memo?.sentence;
   const part = meaningPart(focus.translation);
   const clue = [part && "词性　" + part + ".", note].filter(Boolean).join("\n");
-  const attempt = {id:c.id, due:c.due, stage, context:focus.context, url:focus.url, translation:focus.translation, retryAt};
+  const attempt = {id:c.id, due:c.due, stage, context:focus.context, url:focus.url, translation:focus.translation, retryAt,
+    ...(reviewCards ? {lightweight:true} : {})};
   const alive = () => panel.isConnected && modal.open;
   let saving = false;
   function persist() {
     draft.recognition = state;
+    if (transient) return;
     saveLessonDraft(drafts,date,question,draft);
     localStorage.setItem(draftsKey,JSON.stringify(drafts));
   }
@@ -760,7 +939,7 @@ function meaningLesson(c: Card, {date = localDate(), continueWithAI = false, ret
   let exposure:Promise<unknown> | undefined;
   let exposureRecorded = false;
   function recordExposure() {
-    if (exposureRecorded || state.answeredAt === undefined) return;
+    if (warmup || exposureRecorded || state.answeredAt === undefined) return;
     exposureRecorded = true;
     state.exposedAt = Date.now();
     const at = state.exposedAt;
@@ -789,19 +968,46 @@ function meaningLesson(c: Card, {date = localDate(), continueWithAI = false, ret
       update(pending(ipcErrorMessage(error)));
     }
   }
+  async function commitMeaning(issue = false) {
+    if (!issue) {
+      recordExposure();
+      await exposure;
+      if (state.answeredAt !== undefined && state.exposedAt === undefined) throw Error("释义展示记录尚未保存，请重试。");
+    }
+    return service("meaningAttempt",{...attempt,mode:state.mode,answer:draft.answer,
+      result:issue ? "issue" : state.result, judgedBy:state.judgedBy, assisted:draft.assisted,
+      guessed:state.guessed,answeredAt:state.answeredAt,question:attemptKey(),answerStamp:state.answerStamp ?? null,
+      answerChange:state.answerChange,choices:state.choices?.map(answerOf),sourceAccess:draft.sourceAccess});
+  }
+  let firstMiss: Promise<any> | undefined;
+  function saveFirstMiss() {
+    if (!reviewCards || !inReview || warmup || retryAt !== undefined || firstMiss || date !== localDate()) return;
+    firstMiss = commitMeaning();
+    void firstMiss.then(result => {
+      if (result.state === "saved") void refresh().catch(displayError);
+    },error => {
+      firstMiss = undefined;
+      if (alive()) status.textContent = "释义已显示。点下一题可重试保存。 " + ipcErrorMessage(error);
+    });
+  }
   async function finish(issue = false) {
     if (saving || (!issue && state.phase !== "feedback")) return;
     saving = true;
     try {
-      if (!issue) {recordExposure(); await exposure; if (state.answeredAt !== undefined && state.exposedAt === undefined) throw Error("释义展示记录尚未保存，请重试。");}
+      const answer: ReviewAnswer = state.result === "correct" ? draft.assisted ? "fuzzy" : "correct" : "miss";
+      if (warmup) {
+        if (localDate() === date && (issue || !reviewSession?.results.has(c.id))) await service("reviewWarmup",{...attempt,issue});
+        await refresh();
+        if (alive()) nextReview(issue ? "mastered" : answer);
+        return;
+      }
+      if (inReview && retryAt !== undefined && answer !== "correct" && !issue) {nextReview("miss"); return;}
       if (retryAt === undefined && date !== localDate()) {
         await refresh();
         if (!alive()) return;
-        if (!today().queue.some((row:Card) => row.id === c.id && !row.sourceSupplement && !row.expressionTask)) {startDaily(); return;}
+        if (!firstMiss && !today().queue.some((row:Card) => row.id === c.id && !row.sourceSupplement && !row.expressionTask)) {startDaily(); return;}
       }
-      const result = await service("meaningAttempt",{...attempt,mode:state.mode,answer:draft.answer,
-        result:issue ? "issue" : state.result, judgedBy:state.judgedBy, assisted:draft.assisted,
-        guessed:state.guessed,answeredAt:state.answeredAt,question:attemptKey(),answerStamp:state.answerStamp ?? null, answerChange:state.answerChange, choices:state.choices,sourceAccess:draft.sourceAccess});
+      const result = firstMiss ? await firstMiss : await commitMeaning(issue);
       if (result.state === "check-answer") {
         if (alive()) { draft.assisted = true; update({...pending("这条写法已撤销，请重新判分。"),answerStamp:result.stamp}); }
         return;
@@ -811,13 +1017,17 @@ function meaningLesson(c: Card, {date = localDate(), continueWithAI = false, ret
         if (!alive()) return;
         const latest = cards.find(row => row.id === c.id && row.learning && !needsMeaningCheck(row));
         if (!latest) throw Error("本题已更新，请重新打开练习。");
-        meaningLesson(latest,{continueWithAI,retryAt});
+        meaningLesson(latest,{continueWithAI,retryAt,inReview,warmup,date});
         return;
       }
       clearLessonDraft(drafts,question);
       localStorage.setItem(draftsKey,JSON.stringify(drafts));
       await refresh();
       if (!alive()) return;
+      if (inReview && result.state !== "issue") {
+        nextReview(answer);
+        return;
+      }
       const next = () => continueWithAI ? startAIDaily(true) : startDaily();
       if (result.state === "issue") {
         modalStart("题目已标为待检查");
@@ -825,13 +1035,224 @@ function meaningLesson(c: Card, {date = localDate(), continueWithAI = false, ret
           go("library");
           const row = cards.find(card => card.id === c.id);
           if (row) meaningEditor(row);
-        }),action("先做下一题", () => retryAt === undefined ? today().queue.length ? next() : dailySummary() : correctionRound(),"solid")));
+        }),action("先做下一题", () => inReview ? nextReview("mastered") :
+          retryAt === undefined ? today().queue.length ? next() : dailySummary() : correctionRound(),"solid")));
       } else if (retryAt !== undefined) correctionSummary(result.corrected);
       else if (today().queue.length) await next();
       else dailySummary();
     } finally { saving = false; }
   }
+  let choicePending = false, timer: ReturnType<typeof setTimeout> | undefined;
+  let keyActions: Record<string,HTMLButtonElement> = {};
+  const speech = reviewSpeech(c.text,alive,() => {status.textContent = "英语语音暂时无法播放。";});
+  function loadChoices() {
+    if (choicePending || state.mode !== "choice" || state.phase !== "answer" || state.choices) return;
+    choicePending = true;
+    const waiting = state;
+    void (async () => {
+      try {
+        const options: string[] = await service("meaningChoices",{id:c.id,reference:focus.translation});
+        if (!alive() || state !== waiting) return;
+        if (options.length !== 4) throw Error("可用选项不足。");
+        choicePending = false;
+        update({choices:options,reason:undefined});
+      } catch (error) {
+        if (!alive() || state !== waiting) return;
+        choicePending = false;
+        status.textContent = ipcErrorMessage(error);
+        controls.replaceChildren(action("重新加载选项",loadChoices,"solid"),
+          action("本题用闪卡",() => changeMode("flashcard"),"minor"));
+      } finally {
+        choicePending = false;
+        if (alive() && state !== waiting && state.mode === "choice" && state.phase === "answer" && !state.choices)
+          loadChoices();
+      }
+    })();
+  }
+  function changeMode(mode: MeaningMode) {
+    if (state.phase !== "answer") return;
+    draft.answer = input.value = "";
+    state = newState(mode);
+    persist();
+    draw();
+  }
+  function grade(result: "correct" | "wrong" | "unknown", value = "", fuzzy = false) {
+    if (saving || (state.phase !== "answer" && state.phase !== "flipped")) return;
+    draft.answer = value;
+    draft.assisted ||= fuzzy;
+    update({phase:"feedback",result,judgedBy:"local",answeredAt:state.answeredAt ?? Date.now()});
+    if (result !== "correct") {
+      if (autoSpeak) speech.speak();
+      saveFirstMiss();
+    }
+  }
+  function flip() {
+    update({phase:"flipped",answeredAt:Date.now()});
+    recordExposure();
+  }
+  function keyButton(label: string, key: string, run: () => unknown, cls = "outline") {
+    const button = action("",run,cls);
+    const cap = el("kbd","",key === " " ? "Space" : key);
+    cap.setAttribute("aria-hidden","true");
+    button.append(el("span","",label),cap);
+    keyActions[key] = button;
+    return button;
+  }
+  function drawReview() {
+    clearTimeout(timer);
+    keyActions = {};
+    panel.replaceChildren();
+    controls.replaceChildren();
+    status.textContent = state.reason || "";
+    const sheetTools = el("div","review-tools"), head = el("div","review-head");
+    const sound = action("",async () => {
+      const previous = autoSpeak;
+      autoSpeak = !previous;
+      if (autoSpeak) speech.speak();
+      else speech.cancel();
+      try { await service("meaningPreferences",{autoSpeak}); }
+      catch (error) {autoSpeak = previous; throw error;}
+      finally {if (alive()) draw();}
+    },"review-icon");
+    sound.setAttribute("aria-label",autoSpeak ? "自动发音已开启，点击静音" : "自动发音已静音，点击开启");
+    sound.setAttribute("aria-pressed",String(autoSpeak));
+    sound.title = autoSpeak ? "关闭自动发音" : "开启自动发音";
+    sound.append(speakerIcon(autoSpeak ? "sound" : "muted"));
+    const menu = el("details","review-menu"), menuTrigger = el("summary","review-icon","···");
+    menuTrigger.setAttribute("aria-label","更多复习选项");
+    const menuItems = el("div","review-menu-items");
+    menu.append(menuTrigger,menuItems);
+    menu.ontoggle = () => { if (menu.open) clearTimeout(timer); };
+    sheetTools.append(sound,menu);
+    if (state.phase === "answer") {
+      const master = action("已掌握 · 不再复习",async () => {
+        const entry = inReview ? reviewSession?.queue[0] : undefined;
+        const {token} = await service("reviewMastery",{id:c.id});
+        reviewUndo = {id:c.id,token,text:c.text,entry};
+        clearLessonDraft(drafts,question);
+        localStorage.setItem(draftsKey,JSON.stringify(drafts));
+        await refresh();
+        if (alive()) {
+          if (inReview) nextReview("mastered");
+          else dailySummary();
+        }
+      });
+      const format = el("select");
+      for (const [value,label] of [["choice","四选一"],["flashcard","翻面闪卡"],["fill","填释义"]]) {
+        const option = el("option","",label);
+        option.value = value;
+        format.append(option);
+      }
+      format.value = state.mode;
+      format.onchange = () => changeMode(format.value as MeaningMode);
+      menuItems.append(master,inputLabel("切换本题题型",format),
+        action("这题先放一下",() => {
+          if (inReview) nextReview("skip");
+          else modal.close();
+        }),action("题目有问题",() => finish(true)));
+    } else if (state.phase === "feedback" && state.result === "correct" && state.mode === "choice" && !state.guessed) {
+      menuItems.append(action("这次是猜的",() => {draft.assisted = true; update({guessed:true});}));
+    } else {
+      menuItems.append(action("关闭菜单",() => {menu.open = false; menuTrigger.focus();}));
+    }
+    head.append(memoryStrength(c.reading?.interval),sheetTools);
+    panel.append(head);
+    const standalone = focus.context.trim() === c.text.trim();
+    const term = el("div",standalone ? "review-term standalone" : "review-term");
+    const title = el("h3","",c.text);
+    title.lang = "en";
+    const play = action("",speech.speak,"review-icon");
+    play.setAttribute("aria-label","播放发音");
+    play.title = "播放发音（R）";
+    play.append(speakerIcon("play"));
+    keyActions.r = play;
+    term.append(title,play);
+    panel.append(term);
+    if (!standalone) {
+      panel.append(markedSentence(focus.context,c.text));
+      if (focus.url) panel.append(sourceButton(focus.url,() => {
+        draft.sourceAccess = "opened";
+        persist();
+      },focus.videoRange));
+    }
+    if (state.phase === "answer") {
+      if (state.mode === "choice") {
+        const choices = el("div","review-choices");
+        choices.setAttribute("role","group");
+        choices.setAttribute("aria-label","选择释义");
+        if (state.choices) {
+          state.choices.forEach((choice,index) => {
+            const value = answerOf(choice);
+            choices.append(keyButton(reviewGloss(choice),String(index + 1),
+              () => grade(value === focus.translation ? "correct" : "wrong",value),"review-slip"));
+          });
+          panel.append(choices);
+        } else {
+          status.textContent = "正在加载离线选项…";
+          loadChoices();
+        }
+        controls.append(keyButton("不认识","0",() => grade("unknown"),"minor"));
+      } else if (state.mode === "flashcard") {
+        controls.append(keyButton("显示释义"," ",flip,"solid"));
+        keyActions.Enter = keyActions[" "];
+      } else {
+        const check = action("核对释义",submit,"solid");
+        panel.append(inputLabel("填写释义",input));
+        input.onkeydown = event => {
+          if (event.key === "Enter" && !event.isComposing && !event.shiftKey) {event.preventDefault(); check.click();}
+        };
+        controls.append(check,keyButton("不认识","0",() => grade("unknown"),"minor"));
+      }
+      if (state.mode === "flashcard") keyActions["0"] = action("不认识",() => grade("unknown"));
+    } else if (state.phase === "flipped" || state.phase === "feedback") {
+      const revealed = el("div","review-reveal");
+      const result = state.phase === "flipped" ? "释义" : state.result === "correct" ?
+        draft.assisted ? "借助提示认出" : "答对" : state.result === "wrong" ? "再记一次" : "还没记住";
+      revealed.append(el("p","review-verdict",result),el("p","review-gloss",gloss));
+      if (state.phase === "feedback" && draft.answer && state.result === "wrong")
+        revealed.append(el("p","small",`你的作答 ${reviewGloss(draft.answer)}`));
+      if (standalone && connectionLabel !== "本地学习") {
+        const example = el("p","quote");
+        example.hidden = true;
+        const generate = action("AI 补一句例句",async () => {
+          clearTimeout(timer);
+          const {sentence:line} = await service("newExample",c.id);
+          if (!revealed.isConnected || !alive()) return;
+          if (!line.includes(c.text)) throw Error("例句里没有保留这个表达，可重试。");
+          example.textContent = line.trim();
+          example.hidden = false;
+        },"minor");
+        revealed.append(generate,example);
+      }
+      panel.append(revealed);
+      if (state.phase === "flipped") {
+        controls.append(keyButton("忘了","1",() => grade("unknown"),"review-slip"),
+          keyButton("模糊","2",() => grade("correct",focus.translation,true),"review-slip"),
+          keyButton("认识","3",() => grade("correct",focus.translation),"solid"));
+        keyActions["0"] = keyActions["1"];
+      } else {
+        recordExposure();
+        if (state.answerChange === "ai-add") controls.append(action("撤销加入可接受答案",()=> update({answerChange:"suppress"}),"minor"));
+        const label = inReview ? "下一题" : retryAt !== undefined || today().queue.length <= 1 ? "完成" : "下一题";
+        const next = keyButton(label,"Enter",() => finish(),"solid");
+        keyActions[" "] = next;
+        if (autoAdvance && state.result === "correct" && !draft.assisted && !state.answerChange) {
+          timer = setTimeout(() => {if (alive()) next.click();},800);
+        }
+      }
+    } else if (state.phase === "waiting") {
+      status.textContent = "正在核对释义…";
+    } else {
+      panel.append(el("p","small",draft.answer));
+      controls.append(action("重试判分",submit,"solid"),action("修改答案",() => {
+        update({phase:"answer",answeredAt:undefined,reason:undefined});
+        input.focus();
+      }),action("先做下一题",() => inReview ? nextReview("skip") : modal.close(),"minor"));
+    }
+    if (keyActions["0"]) keyActions.n = keyActions["0"];
+  }
   function draw() {
+    if (reviewCards) {drawReview(); return;}
     panel.replaceChildren(markedSentence(focus.context,c.text));
     controls.replaceChildren();
     status.textContent = state.reason || (state.recheck && state.phase === "answer" ? "题目内容已更新，请按当前原句核对。" : "");
@@ -928,13 +1349,36 @@ function meaningLesson(c: Card, {date = localDate(), continueWithAI = false, ret
     controls.append(action("题目有问题 · 这句是另一个意思",() => finish(true),"minor"));
   }
   input.oninput = () => {draft.answer = input.value; persist();};
+  if (reviewCards) {
+    body.classList.add("review-sheet");
+    controls.classList.add("review-actions");
+    function handleKey(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | undefined;
+      if (!alive() || event.isComposing || event.repeat || event.altKey || event.metaKey || event.ctrlKey ||
+        target?.closest("input,textarea,select,[contenteditable],.review-menu")) return;
+      if (event.key === "Escape") clearTimeout(timer);
+      const button = keyActions[event.key.toLowerCase() === "enter" ? "Enter" : event.key.toLowerCase()];
+      if (!button) return;
+      event.preventDefault();
+      clearTimeout(timer);
+      button.click();
+    }
+    modal.addEventListener("keydown",handleKey);
+    stopReviewControls = () => {
+      modal.removeEventListener("keydown",handleKey);
+      clearTimeout(timer);
+      speech.cancel();
+    };
+    masteryToast();
+  }
   persist(); draw();
-  void service("showPrompt",{id:c.id,context:focus.context}).catch(displayError);
+  if (!warmup && retryAt === undefined) void service("showPrompt",{id:c.id,context:focus.context}).catch(displayError);
+  if (reviewCards && autoSpeak) speech.speak();
   if (state.phase === "answer" && state.mode === "fill") input.focus();
   render();
 }
 
-function sourceLesson(card: Card, review: SourceReview, {continueWithAI = false}: LessonOptions) {
+function sourceLesson(card: Card, review: SourceReview, {continueWithAI = false,inReview}: LessonOptions) {
   const focus = focusOf(card), question = lessonQuestion(card,lessonPreferences());
   const date = localDate();
   const draft = restoreLesson(drafts,question) ?? {answer:"",assisted:false,hintShown:false,phase:"answer",variant:false};
@@ -962,6 +1406,7 @@ function sourceLesson(card: Card, review: SourceReview, {continueWithAI = false}
       localStorage.setItem(draftsKey,JSON.stringify(drafts));
       await refresh();
       if (!panel.isConnected || !modal.open) return;
+      if (inReview) {nextReview(result === "solo" ? "correct" : "fuzzy"); return;}
       modalStart(result === "solo" ? "已完成来源补练" : "明天再练这处来源");
       body.append(markedSentence(review.context,card.text),el("p","trans",focus.translation));
       const next = () => continueWithAI ? startAIDaily(true) : startDaily();
@@ -1019,12 +1464,15 @@ function sourceLesson(card: Card, review: SourceReview, {continueWithAI = false}
 }
 
 function guidedLesson(c: Card, options: LessonOptions = {}) {
-  const {task, date = localDate(), continueWithAI = false, retryAt} = options;
+  const {task, date = localDate(), continueWithAI = false, retryAt, inReview, warmup} = options;
+  if (warmup) return meaningLesson(c,options);
   if (c.expressionTask && retryAt === undefined) {
     openExpressionLesson(c,expressionHooks(),{planned:true,next:() => {
+      if (inReview) return nextReview("correct");
       if (!today().queue.length) {dailySummary();return;}
       return continueWithAI ? startAIDaily(true) : startDaily();
     },skip:() => {
+      if (inReview) return nextReview("skip");
       const next = (today().queue as Card[]).find(card=>card.id !== c.id);
       if (next) guidedLesson(next,{continueWithAI});
       else modal.close();
@@ -1033,7 +1481,7 @@ function guidedLesson(c: Card, options: LessonOptions = {}) {
   }
   const focus = focusOf(c), stage = stageOf(c) as Stage;
   if (c.sourceSupplement) { sourceLesson(c, c.sourceSupplement, options); return; }
-  if (isRecognition(c,stage)) { meaningLesson(c, options); return; }
+  if (isRecognition(c,stage,reviewCards)) { meaningLesson(c, options); return; }
   const question = lessonQuestion(c, lessonPreferences(), task, retryAt);
   modalStart((retryAt !== undefined ? "当天回练 · " : "") + stageNames[stage]);
   body.dataset.study = "true";
@@ -1078,6 +1526,7 @@ function guidedLesson(c: Card, options: LessonOptions = {}) {
       await refresh();
       if (!slate.isConnected || !modal.open) return;
       if (retryAt !== undefined) { correctionSummary(result.corrected); return; }
+      if (inReview) {nextReview(outcome === "independent" ? "correct" : "fuzzy"); return;}
       if (!today().queue.length) { dailySummary(); return; }
       modalStart("这一条学完了");
       body.append(el("h3", "english-heading", c.text), el("p", "", outcomeNames[outcome] + " · 下次" + stageNames[result.stage as Stage]),
@@ -1466,7 +1915,7 @@ function preferences() {
     finally { select.disabled = false; }
   };
   const load = el("select");
-  for (const n of [3,5,8]) {
+  for (const n of [...new Set([5,10,15,20,dailyLoad])].sort((a,b)=>a-b)) {
     const option = el("option", "", n + " 条"); option.value = String(n); load.append(option);
   }
   load.value = String(dailyLoad);
@@ -1514,22 +1963,29 @@ function preferences() {
     reminderInfo.textContent = enabled.checked ? "已保存，每日 " + time.value + " 提醒。" : "每日提醒已关闭。";
   });
   const format = el("select"), ai = el("input");
-  for (const [value,label] of [["choice","选释义"],["fill","填释义"]]) {
+  for (const [value,label] of [["choice","四选一"],["flashcard","翻面闪卡"],["fill","填释义"]]) {
     const option = el("option","",label); option.value = value; format.append(option);
   }
   format.value = meaningMode;
   ai.type = "checkbox"; ai.checked = meaningAI;
   const aiLabel = el("label","variant-check");
   aiLabel.append(ai,document.createTextNode("AI 判释义"));
+  const speak = el("input"), advance = el("input");
+  speak.type = advance.type = "checkbox";
+  speak.checked = autoSpeak;
+  advance.checked = autoAdvance;
+  const speakLabel = el("label","variant-check"), advanceLabel = el("label","variant-check");
+  speakLabel.append(speak,document.createTextNode("打开复习卡时自动发音"));
+  advanceLabel.append(advance,document.createTextNode("答对后自动进入下一题"));
   async function saveMeaningPreferences() {
-    format.disabled = ai.disabled = true;
-    try { await service("meaningPreferences",{mode:format.value,ai:ai.checked}); await refresh(); }
-    catch (error) {format.value = meaningMode; ai.checked = meaningAI; displayError(error);}
-    finally {format.disabled = ai.disabled = false;}
+    format.disabled = ai.disabled = speak.disabled = advance.disabled = true;
+    try { await service("meaningPreferences",{mode:format.value,ai:ai.checked,autoSpeak:speak.checked,autoAdvance:advance.checked}); await refresh(); }
+    catch (error) {format.value = meaningMode; ai.checked = meaningAI; speak.checked = autoSpeak; advance.checked = autoAdvance; displayError(error);}
+    finally {format.disabled = ai.disabled = speak.disabled = advance.disabled = false;}
   }
-  format.onchange = ai.onchange = saveMeaningPreferences;
+  format.onchange = ai.onchange = speak.onchange = advance.onchange = saveMeaningPreferences;
   body.append(inputLabel("学习方向",direction), inputLabel("英语水平", select), saved, inputLabel("每日最多学习",load),
-    inputLabel("本周学习目标",target), el("hr","divider"), inputLabel("默认认义题型",format), aiLabel,
+    inputLabel("本周学习目标",target), el("hr","divider"), inputLabel("默认认义题型",format), speakLabel, advanceLabel, aiLabel,
     el("p","small","填义、原句理解和来源读听题先用本地释义核对。开启此项后，本地未匹配的作答会连同表达、原句和参考释义发给已连接的 AI。"),
     el("hr","divider"), toggle,inputLabel("每日提醒时间",time),reminderInfo,saveTime,
     el("hr", "divider"),actions(action("配置 AI 连接", () => settings()),action("配置翻译 API",translationSettings)));
@@ -2851,9 +3307,14 @@ async function init() {
   }
   byId("mini-expand").onclick = () => switchWindow(false, "read").catch(displayError);
   byId("mini-review").onclick = () => launchDaily(true).catch(displayError);
+  const warm = byId("mini-warmup");
+  if (warm) warm.onclick = () => launchWarmup().catch(displayError);
   const quickButton = byId("mini-quick-capture");
   if (quickButton) quickButton.onclick = () => launchQuickCapture().catch(displayError);
   modal.addEventListener("close",() => {
+    stopReviewControls?.();
+    stopReviewControls = undefined;
+    reviewSession = undefined;
     if (document.body.classList.contains("corner-lesson") && !modal.open)
       switchWindow(true).catch(displayError);
   });

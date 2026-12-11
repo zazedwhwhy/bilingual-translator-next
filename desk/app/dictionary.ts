@@ -8,14 +8,7 @@ type Dictionary = {
   aliases: Record<string, string>;
 };
 let data: Promise<Dictionary> | undefined;
-export async function lookup(word: string, folder: string) {
-  if (
-    typeof word !== "string" ||
-    word.length > 200 ||
-    !/^[a-z]+(?:[ ’'-][a-z]+)*$/i.test(word)
-  )
-    return null;
-  const normalized = word.toLowerCase().replaceAll("’", "'");
+async function loadDictionary(folder: string) {
   if (!data)
     data = readFile(join(folder, "dictionary.json.gz")).then((bytes) =>
       JSON.parse(gunzipSync(bytes).toString("utf8")),
@@ -29,6 +22,17 @@ export async function lookup(word: string, folder: string) {
       cause: error,
     });
   }
+  return dictionary;
+}
+let definitions: string[] | undefined;
+export async function dictionaryMeanings(folder: string) {
+  return definitions ??= Object.values((await loadDictionary(folder)).entries);
+}
+
+export async function lookup(word: string, folder: string) {
+  if (typeof word !== "string" || word.length > 200 || !/^[a-z]+(?:[ ’'-][a-z]+)*$/i.test(word)) return null;
+  const normalized = word.toLowerCase().replaceAll("’", "'");
+  const dictionary = await loadDictionary(folder);
   const base = Object.hasOwn(dictionary.entries, normalized)
     ? normalized
     : Object.hasOwn(dictionary.aliases, normalized)

@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { Bridge } from "./api.ts";
 const bridge: Bridge = {
   mac: process.platform === "darwin",
+  reviewCards: true,
   study: (cmd, payload) => ipcRenderer.invoke("folio:study", cmd, payload),
   changes: (listener) => {
     ipcRenderer.on("folio:changed", () => listener());

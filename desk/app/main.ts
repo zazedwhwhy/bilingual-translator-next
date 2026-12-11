@@ -4,7 +4,8 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assist, translateMeaning, validateConnection, validateTranslationKey } from "./assistant.ts";
-import { lookup } from "./dictionary.ts";
+import { dictionaryMeanings, lookup } from "./dictionary.ts";
+import { buildMeaningChoices } from "./distractors.ts";
 import type { Connection, Query, StartupStatus } from "./api.ts";
 import type { Card } from "./model.ts";
 import { mkdir } from "node:fs/promises";
@@ -12,7 +13,7 @@ import { Companion } from "./companion.ts";
 import { desktopStore } from "./desktop-store.ts";
 import { dailyCoach } from "./daily-coach.ts";
 import { sourceLink, validateEncounter } from "../../src/learning/encounter.js";
-import { planFolioDay, stageOf } from "../../src/learning/course.js";
+import { focusOf, planFolioDay, stageOf } from "../../src/learning/course.js";
 import { identity } from "../../src/learning/store.js";
 import { mutateExpression } from "../../src/learning/expression.js";
 import { judgeExpression } from "./expression-judge.ts";
@@ -429,7 +430,21 @@ ipcMain.handle("folio:study", async (event, cmd: string, data: any) => {
         lookupBaseForm));
     case "meaningPreferences":
       return library.configure({ ...(data?.mode !== undefined ? {meaningMode:data.mode} : {}),
+        ...(data?.autoSpeak !== undefined ? {autoSpeak:data.autoSpeak} : {}),
+        ...(data?.autoAdvance !== undefined ? {autoAdvance:data.autoAdvance} : {}),
         ...(data?.ai !== undefined ? {meaningAI:data.ai} : {}) });
+    case "meaningChoices": {
+      const {records} = await library.read();
+      const row = records.find((item:Card) => item.id === data?.id && item.learning && !item.pendingMeaning);
+      if (!row) throw Error("这张卡已变更，请重新打开复习。");
+      const focus = focusOf(row);
+      if (focus.translation !== data.reference) throw Error("释义已更新，请重新打开复习。");
+      return buildMeaningChoices(row,focus.translation,records,await dictionaryMeanings(__dirname).catch(() => []));
+    }
+    case "reviewWarmup":
+      return library.warmup(data);
+    case "reviewMastery":
+      return library.masterReview(data);
     case "showPrompt":
       return library.showPrompt(data);
     case "meaningExposure":

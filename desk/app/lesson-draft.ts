@@ -8,7 +8,7 @@ type LessonQuestion = {key: string; cardId: string; task?: CoachTask; recognitio
 
 export type RecognitionDraft = {
   mode: MeaningMode;
-  phase: "answer" | "waiting" | "ungraded" | "manual" | "feedback";
+  phase: "answer" | "flipped" | "waiting" | "ungraded" | "manual" | "feedback";
   choices?: string[];
   result?: MeaningResult;
   judgedBy?: MeaningJudge;
@@ -42,12 +42,12 @@ export type LessonDrafts = {
   drafts: Record<string, LessonDraft>;
 };
 
-export function lessonQuestion(card: Card, preferences: LessonPreferences, task?: CoachTask, retryAt?: number): LessonQuestion {
+export function lessonQuestion(card: Card, preferences: LessonPreferences, task?: CoachTask, retryAt?: number, lightweight = false): LessonQuestion {
   const {context, url, translation, title} = focusOf(card);
   if (card.sourceSupplement) return {cardId:card.id,
     key:JSON.stringify(["source",card.id,card.sourceSupplement,translation])};
   const stage = stageOf(card);
-  if (isRecognition(card, stage)) {
+  if (isRecognition(card, stage, lightweight)) {
     const recognitionGroup = JSON.stringify(["meaning",card.id,card.due,stage,retryAt,card.text]).slice(0,-1) + ",";
     const key = recognitionGroup + JSON.stringify([context,url,translation]) + "]";
     return {cardId:card.id, key, task, recognitionGroup};
@@ -64,19 +64,19 @@ export function restoreLesson(state: LessonDrafts, question: LessonQuestion) {
   if (!group) return;
   const prior = Object.entries(state.drafts).findLast(([key]) => key.startsWith(group))?.[1];
   if (prior?.recognition) {
-    const exposed = prior.recognition.phase === "manual" || prior.recognition.phase === "feedback";
+    const exposed = ["manual","feedback","flipped"].includes(prior.recognition.phase);
     const mode = prior.recognition.mode;
     const recognition: RecognitionDraft = {mode, phase:"answer", recheck:true};
     return {...prior, answer:mode === "fill" ? prior.answer : "", assisted:prior.assisted || exposed, sourceAccess:undefined, recognition};
   }
 }
 
-export function resumeLesson(state: LessonDrafts, eligible: Card[], date: string, preferences: LessonPreferences) {
+export function resumeLesson(state: LessonDrafts, eligible: Card[], date: string, preferences: LessonPreferences, lightweight = false) {
   const active = state.active;
   if (!active || active.date !== date || !state.drafts[active.key]) return;
   const card = eligible.find(row => row.id === active.cardId && row.learning && !row.pendingMeaning);
   if (!card) return;
-  const question = lessonQuestion(card,preferences,active.task);
+  const question = lessonQuestion(card,preferences,active.task,undefined,lightweight);
   if (question.key === active.key || (active.recognitionGroup && question.recognitionGroup === active.recognitionGroup))
     return {card,task:active.task};
 }
